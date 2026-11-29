@@ -6,7 +6,7 @@
     {% if favorite_strip %}
     <div class="quiet-preview homepage-favorites">
         <div class="quiet-preview__head">
-            <h3 class="quiet-preview__title">Favorites</h3>
+            <h2 class="quiet-preview__title">Favorites</h2>
             <a class="quiet-preview__all" href="{{ url_for('gallery.favorites') }}">All Favorites</a>
         </div>
         <div class="homepage-favorites__grid">
@@ -40,7 +40,7 @@
     {{ render_species_board(best_species_board, 'stream-best', title='Best of Species', all_href='/species', all_label='All Species') }}
     {% else %}
     <div class="quiet-preview best-species-board">
-        <div class="quiet-preview__head"><h3 class="quiet-preview__title">Best of Species</h3></div>
+        <div class="quiet-preview__head"><h2 class="quiet-preview__title">Best of Species</h2></div>
         <p>No species recorded yet.</p>
     </div>
     {% endif %}

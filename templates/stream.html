@@ -14,6 +14,7 @@
 
 {% block content %}
 {% set can_moderate = session.get('authenticated') %}
+<h1 class="visually-hidden">Live</h1>
 {# Live Stream #}
 <div class="stream-wrapper">
     <div class="stream-container">
@@ -1581,7 +1582,7 @@
         {% else %}
         <div class="quiet-preview best-species-board">
             <div class="quiet-preview__head">
-                <h3 class="quiet-preview__title">Today's Visitors</h3>
+                <h2 class="quiet-preview__title">Today's Visitors</h2>
             </div>
             <p style="color: #666; font-style: italic; padding: 1rem 0;">No birds seen yet today, but the day is
                 still young.</p>
@@ -1592,7 +1593,7 @@
     <section class="section section--stream-width" id="homepageArchive"
              data-archive-url="{{ url_for('index.homepage_archive_route') }}" aria-busy="true">
         <div class="quiet-preview best-species-board">
-            <div class="quiet-preview__head"><h3 class="quiet-preview__title">Best of Species</h3></div>
+            <div class="quiet-preview__head"><h2 class="quiet-preview__title">Best of Species</h2></div>
             <p role="status" data-archive-status>Loading your archive…</p>
             <button type="button" class="btn btn-secondary" data-archive-retry hidden>Retry</button>
             <noscript><a href="/species">Browse all species</a></noscript>

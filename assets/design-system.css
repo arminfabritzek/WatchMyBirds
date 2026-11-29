@@ -2843,6 +2843,20 @@ code {
     color: var(--color-primary-dark);
 }
 
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+    .quiet-preview__all,
+    .quiet-preview__title-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin-block: -10px;
+    }
+
+    .best-species-board__more > summary {
+        min-height: 44px;
+    }
+}
+
 .quiet-preview__list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -2999,6 +3013,51 @@ code {
 
 .best-species-card__media {
     position: relative;
+}
+
+/* Board photos are photo tiles; the card clips, so a left photo opens its menu over its neighbour. */
+.best-species-card__media {
+    container: photo-tile / inline-size;
+}
+
+.best-species-card__media:has(.wm-toolbox__dropdown--open) {
+    z-index: 1;
+}
+
+.best-species-card__photos:not(.best-species-card__photos--single) > .best-species-card__media:nth-child(odd) .wm-toolbox__dropdown {
+    right: auto;
+    left: 0;
+}
+
+/* A short single photo has no room above its toolbox; the card text below does. */
+@container photo-tile (max-width: 300px) {
+    .best-species-card__photos--single .wm-toolbox__dropdown {
+        top: calc(100% + 4px);
+        bottom: auto;
+        margin-bottom: 0;
+    }
+}
+
+@container photo-tile (max-width: 171px) {
+    .best-species-card__media .wm-toolbox__dropdown {
+        min-width: 0;
+        width: max-content;
+    }
+
+    .best-species-card__media .wm-toolbox__item {
+        padding-block: 6px;
+    }
+}
+
+@container photo-tile (max-width: 129px) {
+    .best-species-card__media .wm-toolbox__dropdown {
+        margin-bottom: 2px;
+    }
+
+    .best-species-card__media .wm-toolbox__item {
+        padding: 4px 8px;
+        letter-spacing: 0;
+    }
 }
 
 .best-species-card__media-link {
@@ -8299,6 +8358,13 @@ button.wm-bird-editor__box-label-name,
 
 /* Dropdown */
 .wm-toolbox__dropdown {
+    /* The paper stays light in every theme, so its ink does too. */
+    --color-text: #202426;
+    --color-text-muted: #666f70;
+    --color-border-light: #e7ebeb;
+    --color-primary: #53676b;
+    --color-danger: #7d4a42;
+    color: var(--color-text);
     display: none;
     position: absolute;
     bottom: 100%;
@@ -8363,6 +8429,82 @@ button.wm-bird-editor__box-label-name,
 
 .wm-toolbox__item--disabled:hover {
     background: transparent;
+}
+
+/* Tiles can be narrower than three full-size buttons; the review grid sizes its own. */
+.wm-tile:not(.review-grid__tile) {
+    container: photo-tile / inline-size;
+}
+
+/* An open menu may overhang a short tile; the photo keeps its rounded corners. */
+.wm-tile:not(.review-grid__tile):has(.wm-toolbox__dropdown--open) {
+    z-index: 2;
+    overflow: visible;
+}
+
+.wm-tile:not(.review-grid__tile):has(.wm-toolbox__dropdown--open) > .wm-tile__media {
+    overflow: hidden;
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+
+@container photo-tile (max-width: 210px) {
+    .wm-tile .wm-toolbox__dropdown {
+        min-width: 0;
+        width: calc(100cqi - 20px);
+    }
+
+    .wm-tile .wm-toolbox__item {
+        white-space: normal;
+    }
+}
+
+@container photo-tile (max-width: 171px) {
+    .wm-toolbox-host .wm-toolbox,
+    .wm-tile .wm-toolbox {
+        right: 4px;
+        bottom: 4px;
+        gap: 4px;
+        padding: 4px;
+    }
+
+    .wm-toolbox .wm-toolbox__btn {
+        position: relative;
+        width: 36px;
+        min-width: 36px;
+        height: 36px;
+    }
+
+    .wm-toolbox .wm-toolbox__btn::before {
+        position: absolute;
+        inset: -4px;
+        content: "";
+    }
+
+    .wm-tile .wm-toolbox__dropdown {
+        width: calc(100cqi - 12px);
+    }
+}
+
+@container photo-tile (max-width: 129px) {
+    .wm-toolbox-host .wm-toolbox,
+    .wm-tile .wm-toolbox {
+        gap: 2px;
+        padding: 3px;
+    }
+
+    .wm-toolbox .wm-toolbox__btn {
+        width: 32px;
+        min-width: 32px;
+        height: 32px;
+    }
+
+    .wm-toolbox .wm-toolbox__btn::before {
+        inset: -6px -2px;
+    }
+
+    .wm-tile .wm-toolbox__dropdown {
+        width: calc(100cqi - 8px);
+    }
 }
 
 /* Reduced motion preference */

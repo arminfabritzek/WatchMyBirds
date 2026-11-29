@@ -47,7 +47,13 @@ or changed in **one place** and instantly apply everywhere.
    on hover/focus (`wm-toolbox`). Detection detail modals use the fixed
    `wm-bird-editor` rail immediately below the photo; it is the sole modal
    toolbar and owns object editing plus one overflow menu. Surfaces do not
-   add a second action row or menu.
+   add a second action row or menu. A photo tile narrower than 172px, as in
+   two-column grids on phones up to 375px wide, uses 36px toolbox buttons with
+   a 44px hit area. Below 130px, which homepage photos reach on phones under
+   about 350px wide, they are 32px with a 36×44px hit area, a named exception
+   to the 44px rule in §0b. In
+   narrow tiles the `⋮` menu wraps to the tile width and may overhang a short
+   tile while open. The review grid keeps its own toolbox sizes.
 6. **Per-image state surfaces are uniform.** Things like favorite stars,
    eligibility badges, and selection checkboxes use
    shared classes (`wm-tile__badge`, `wm-toolbox__fav`, …) and the same DOM
@@ -249,6 +255,10 @@ Choose distinct source images using the existing favorite and quality priorities
 group photos receive no additional preference. Three available images reduce to
 two; one image spans the card width with `object-fit: contain` so the existing
 thumbnail is not cropped again. Image actions and detail modals stay shared.
+Board photos follow the narrow-tile toolbox sizes of §0. Because the card
+clips, the `⋮` menu of a left-column board photo opens over the photo beside it,
+and in a short single photo it opens downward over the card text.
+Section links and Show more are at least 44px high on narrow or touch layouts.
 Best of Species initially shows the first three species; native Show more
 expands the remaining cards. Today's Visitors keeps all selected species visible.
 
@@ -540,6 +550,7 @@ stop being visually primary.
    close, Arrow keys to navigate items) and must announce as a menu
    to assistive technology. Tap-target size meets the existing
    convention (visible hit area ≥ 44×44 CSS px or equivalent).
+   The menu keeps its light paper and dark text in both themes.
 7. **No persistence of menu state.** The overflow opens, closes, done.
    No `localStorage` flag, no per-page memory.
 

@@ -2,7 +2,7 @@
         {% macro render_species_board(board, modal_group, title, title_href=none, all_href=none, all_label=none, extra_style='') %}
         <div class="quiet-preview best-species-board"{% if extra_style %} style="{{ extra_style }}"{% endif %}>
             <div class="quiet-preview__head">
-                <h3 class="quiet-preview__title">
+                <h2 class="quiet-preview__title">
                     {% if title == "Today's Visitors" and today_iso is defined %}
                     <a class="quiet-preview__title-link" href="{{ url_for('gallery.subgallery', date=today_iso) }}">{{ title }}</a>
                     {% elif title_href %}
@@ -10,7 +10,7 @@
                     {% else %}
                     {{ title }}
                     {% endif %}
-                </h3>
+                </h2>
                 {% if all_href %}
                 {% if title == "Today's Visitors" %}
                 <a class="quiet-preview__all" href="/gallery">Gallery</a>
