@@ -230,7 +230,9 @@ omitted rather than displayed as zero. The existing 30-second photo-pool cache
 is shared by concurrent requests; current human answers are refreshed for every
 response. Only dialogs for displayed covers/frames are sent. Archive content
 sits outside the periodically refreshed today's-visitors section so that refresh
-does not remove it or close an open archive viewer.
+does not remove it or close an open archive viewer. Each refresh draws new
+frames, so it replaces the today's-visitors dialogs with its own and keeps only
+an open one.
 
 Best of Species shows species a person starred, then species a person confirmed
 or corrected in Review, in a new random order on every response; a station

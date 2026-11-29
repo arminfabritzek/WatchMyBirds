@@ -1,5 +1,6 @@
 """Deferred archive cards retain the shared viewer and do not block Live."""
 
+from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
 
@@ -141,5 +142,98 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
             browser.close()
     finally:
         release.set()
+        server.shutdown()
+        thread.join(timeout=5)
+
+
+def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
+    local_db_app: Flask,
+) -> None:
+    api = pytest.importorskip("playwright.sync_api")
+    from web import web_interface
+
+    today = datetime.now().strftime("%Y%m%d")
+    with closing_connection() as conn:
+        first = _seed_detection(
+            conn,
+            filename=f"{today}_000100_first.jpg",
+            timestamp=f"{today}_000100",
+            species="Parus_major",
+            decision_state="confirmed",
+        )
+        starred = _seed_detection(
+            conn,
+            filename="20200101_120000_starred.jpg",
+            timestamp="20200101_120000",
+            species="Pica_pica",
+            decision_state="confirmed",
+        )
+        conn.execute(
+            "UPDATE detections SET is_favorite = 1 WHERE detection_id = ?", (starred,)
+        )
+        conn.commit()
+    web_interface.invalidate_best_species_cache()
+    server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.route(
+                "**/api/v1/ptz/auto/status",
+                lambda route: route.fulfill(json={"enabled": False}),
+            )
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            base = f"http://127.0.0.1:{server.server_port}"
+            page.goto(base + "/", wait_until="domcontentloaded")
+            page.locator("[data-homepage-archive-result]").wait_for()
+            titles = page.locator("#homepageArchive .quiet-preview__title")
+            assert [t.strip() for t in titles.all_text_contents()] == [
+                "Favorites",
+                "Best of Species",
+            ]
+            page.locator(f'[data-bs-target="#modal-stream-fav-{starred}"]').click()
+            page.locator(f"#modal-stream-fav-{starred}.show").wait_for()
+            page.locator(
+                f'#modal-stream-fav-{starred} [data-bs-dismiss="modal"]'
+            ).first.click()
+            page.locator(f"#modal-stream-fav-{starred}").wait_for(state="hidden")
+
+            page.locator(
+                f'#last24hSummarySection [data-bs-target="#modal-stream-summary-{first}"]'
+            ).first.click()
+            opened = page.locator(f"#modal-stream-summary-{first}.show")
+            opened.wait_for()
+            with closing_connection() as conn:
+                arrived = _seed_detection(
+                    conn,
+                    filename=f"{today}_000200_arrived.jpg",
+                    timestamp=f"{today}_000200",
+                    species="Sitta_europaea",
+                    decision_state="confirmed",
+                )
+            with page.expect_response(
+                lambda response: response.url == base + "/" and response.status == 200
+            ):
+                page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            new_tile = page.locator(
+                f'#last24hSummarySection [data-bs-target="#modal-stream-summary-{arrived}"]'
+            )
+            new_tile.wait_for()
+            assert opened.is_visible()
+            assert page.evaluate(
+                """() => [...document.querySelectorAll(
+                    '#last24hSummarySection [data-bs-target]'
+                )].every(button => document.querySelector(button.dataset.bsTarget))"""
+            )
+            opened.locator('[data-bs-dismiss="modal"]').first.click()
+            opened.wait_for(state="hidden")
+            new_tile.first.click()
+            page.locator(f"#modal-stream-summary-{arrived}.show").wait_for()
+            assert not errors
+            browser.close()
+    finally:
         server.shutdown()
         thread.join(timeout=5)

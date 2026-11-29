@@ -1736,6 +1736,19 @@
             const SUMMARY_REFRESH_MS = 90 * 1000;
             let summaryRefreshInFlight = false;
 
+            function syncTodayDialogs(doc) {
+                const selector = '.modal[data-modal-group="stream-summary"]';
+                const fresh = new Map([...doc.querySelectorAll(selector)].map(m => [m.id, m]));
+                document.querySelectorAll(selector).forEach(modal => {
+                    const replacement = fresh.get(modal.id);
+                    fresh.delete(modal.id);
+                    if (modal.classList.contains('show')) return;
+                    if (replacement) modal.replaceWith(replacement);
+                    else modal.remove();
+                });
+                fresh.forEach(modal => document.body.appendChild(modal));
+            }
+
             async function refreshLast24hSummary() {
                 if (summaryRefreshInFlight || document.visibilityState !== 'visible') return;
 
@@ -1757,6 +1770,8 @@
                     const freshSection = doc.getElementById('last24hSummarySection');
 
                     if (!freshSection) return;
+                    // Each response draws new photos, so its tiles need its own dialogs.
+                    syncTodayDialogs(doc);
                     currentSection.replaceWith(freshSection);
                 } catch (err) {
                     console.debug('Last 24h summary refresh failed:', err);
