@@ -26,6 +26,17 @@ def test_maintenance_tmpfiles_installation_is_executable_in_isolation(tmp_path, 
     ]
 
 
+def test_docker_requirement_installs_prefer_published_wheels() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text().replace("\\\n", " ")
+    installs = [
+        line
+        for line in dockerfile.splitlines()
+        if line.startswith("RUN ") and "pip install" in line and " -r " in line
+    ]
+    assert len(installs) == 2
+    assert all("--prefer-binary" in line for line in installs)
+
+
 def test_backup_writers_have_matching_sandbox_paths():
     for unit in ["systemd/app.service", "rpi/systemd/wmb-backup.service"]:
         text = (ROOT / unit).read_text()

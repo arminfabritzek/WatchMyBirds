@@ -41,14 +41,16 @@ LABEL org.opencontainers.image.title="WatchMyBirds" \
 COPY requirements.txt /app/requirements.txt
 COPY requirements-aesthetic.txt /app/requirements-aesthetic.txt
 
-# Install Python dependencies (upgrade pip, setuptools, and wheel first)
+# Install Python dependencies (upgrade pip, setuptools, and wheel first).
+# --prefer-binary: a release still uploading its wheels must not force a
+# source build; pip falls back to the newest version that has one.
 RUN python -m pip install --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir --prefer-binary -r requirements.txt
 
 # Install the aesthetic-tagger stack (torch CPU-only, open_clip).
 # A separate invocation confines the PyTorch index configuration to this
 # stack. Both requirement files are installed in every standard image.
-RUN pip install --no-cache-dir \
+RUN pip install --no-cache-dir --prefer-binary \
     --index-url https://download.pytorch.org/whl/cpu \
     --extra-index-url https://pypi.org/simple \
     -r requirements-aesthetic.txt
