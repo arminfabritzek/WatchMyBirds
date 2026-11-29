@@ -6,6 +6,7 @@ usage() {
 Usage:
   version_info.sh current-release [repo_root]
   version_info.sh next-release [repo_root]
+  version_info.sh release-version [repo_root] [git_ref]
   version_info.sh release-base [repo_root]
   version_info.sh dev-version [repo_root] [git_sha]
 
@@ -15,6 +16,8 @@ Rules:
     dev suffix for the next planned release.
   - current-release resolves the latest stable release version.
   - next-release resolves the version that the next stable release should use.
+  - release-version keeps the version of a release tag already on git_ref
+    (default HEAD), so a re-run finishes that release; otherwise next-release.
   - dev-version resolves as "{next-release}-dev.{short_sha}".
 EOF
 }
@@ -95,10 +98,14 @@ read_raw_app_version() {
   tr -d '[:space:]' < "$version_file"
 }
 
+stable_tag_versions() {
+  sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p'
+}
+
 latest_tag_release() {
   local repo_root="${1:-.}"
   git -C "$repo_root" tag --list --sort=-version:refname \
-    | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+    | stable_tag_versions \
     | head -n 1
 }
 
@@ -155,6 +162,25 @@ resolve_next_release() {
   printf '%s\n' "$candidate"
 }
 
+resolve_release_version() {
+  local repo_root="${1:-.}"
+  local git_ref="${2:-HEAD}"
+  local tagged
+
+  tagged=""
+  if git -C "$repo_root" rev-parse -q --verify "${git_ref}^{commit}" >/dev/null; then
+    tagged="$(git -C "$repo_root" tag --points-at "$git_ref" --sort=-version:refname \
+      | stable_tag_versions \
+      | head -n 1)"
+  fi
+  if [[ -n "$tagged" ]]; then
+    printf '%s\n' "$tagged"
+    return
+  fi
+
+  resolve_next_release "$repo_root"
+}
+
 resolve_dev_version() {
   local repo_root="${1:-.}"
   local git_sha="${2:-}"
@@ -180,6 +206,9 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
       ;;
     next-release)
       resolve_next_release "$repo_root"
+      ;;
+    release-version)
+      resolve_release_version "$repo_root" "${3:-HEAD}"
       ;;
     release-base)
       resolve_current_release "$repo_root"

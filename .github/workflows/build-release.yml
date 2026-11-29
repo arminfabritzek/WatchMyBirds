@@ -77,7 +77,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          TARGET_VER=$(bash app_code/scripts/version_info.sh next-release app_code)
+          TARGET_VER=$(bash app_code/scripts/version_info.sh release-version app_code "$GITHUB_SHA")
           if git -C app_code rev-parse "refs/tags/v${TARGET_VER}" >/dev/null 2>&1; then
             TAG_COMMIT=$(git -C app_code rev-parse "v${TARGET_VER}^{commit}")
             if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then

@@ -113,7 +113,11 @@ def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
     subprocess.run(["git", "init", str(app)], check=True, capture_output=True)
     (app / "APP_VERSION").write_text("0.5.6\n")
     changelog = app / "CHANGELOG.md"
-    env = dict(os.environ, GITHUB_OUTPUT=str(tmp_path / "outputs"))
+    env = dict(
+        os.environ,
+        GITHUB_OUTPUT=str(tmp_path / "outputs"),
+        GITHUB_SHA="0" * 40,
+    )
     for notes, expected_success in (("", False), ("- Restore camera recovery.", True)):
         changelog.write_text(_changelog(notes))
         result = subprocess.run(
@@ -147,6 +151,12 @@ def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
         ],
         check=True,
     )
+    env["GITHUB_SHA"] = subprocess.run(
+        ["git", "-C", str(app), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     result = subprocess.run(
         ["bash", "-c", steps[prepare_index]["run"]],
         cwd=tmp_path,

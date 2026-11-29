@@ -72,3 +72,31 @@ def test_dev_suffix_app_version_resolves_current_and_next_release(tmp_path: Path
 
     assert _version(repo, "current-release") == "0.1.6"
     assert _version(repo, "next-release") == "0.1.7"
+
+
+def test_release_version_finishes_the_release_already_tagged_on_the_commit(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo(tmp_path, "0.1.5")
+    _git(repo, "tag", "v0.1.5")
+
+    assert _version(repo, "release-version") == "0.1.5"
+    assert _version(repo, "next-release") == "0.1.6"
+
+
+def test_release_version_takes_next_release_for_a_new_commit(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, "0.1.5")
+    _git(repo, "tag", "v0.1.5")
+    tagged = _git(repo, "rev-parse", "HEAD")
+    (repo / "README.md").write_text("changed\n")
+    _git(repo, "commit", "-am", "change")
+
+    assert _version(repo, "release-version") == "0.1.6"
+    assert _version(repo, "release-version", tagged) == "0.1.5"
+    assert _version(repo, "release-version", "0" * 40) == "0.1.6"
+
+
+def test_release_workflow_resolves_the_version_of_its_own_commit() -> None:
+    workflow = (REPO_ROOT / ".github" / "workflows" / "build-release.yml").read_text()
+
+    assert 'version_info.sh release-version app_code "$GITHUB_SHA"' in workflow
