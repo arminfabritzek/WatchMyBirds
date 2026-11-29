@@ -19,6 +19,6 @@ WSDiscovery==2.1.2
 
 # Pin security fixes in the HTTP and compression dependency trees.
 brotli==1.2.1
-certifi==2026.10.23
+certifi==2026.11.20
 urllib3==2.8.0
 werkzeug==3.1.9
