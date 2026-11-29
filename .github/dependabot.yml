@@ -13,7 +13,10 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
-      - "python"
+    ignore:
+      # Pinned per platform (+cpu off macOS); Dependabot rewrites both lines alike.
+      - dependency-name: "torch"
+      - dependency-name: "torchvision"
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
@@ -44,10 +47,14 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
-      - "github-actions"
     commit-message:
       prefix: "chore(ci)"
       include: "scope"
+    groups:
+      # init and analyze must run the same version.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
 
   # Docker base image
   - package-ecosystem: "docker"
@@ -60,7 +67,6 @@ updates:
     open-pull-requests-limit: 2
     labels:
       - "dependencies"
-      - "docker"
     commit-message:
       prefix: "chore(docker)"
       include: "scope"
