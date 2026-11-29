@@ -40,7 +40,17 @@ def prepare_release_changelog(repo: Path, version: str) -> str:
     if _git(repo, "rev-parse", "--is-shallow-repository") == "true":
         raise ValueError("Full Git history is required to generate release notes")
     tags = _git(repo, "tag", "--merged", "HEAD", "--sort=-version:refname").splitlines()
-    base = next((tag for tag in tags if re.fullmatch(r"v?\d+\.\d+\.\d+", tag)), None)
+    # A re-run finds its own release tag on HEAD; its notes start at the one before.
+    released = version.removeprefix("v")
+    base = next(
+        (
+            tag
+            for tag in tags
+            if re.fullmatch(r"v?\d+\.\d+\.\d+", tag)
+            and tag.removeprefix("v") != released
+        ),
+        None,
+    )
     revision = f"{base}..HEAD" if base else "HEAD"
     commits = _git(
         repo, "log", "--reverse", "--no-merges", "--format=%h%x09%s", revision

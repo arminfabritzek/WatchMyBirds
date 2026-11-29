@@ -73,6 +73,39 @@ def test_rejects_invalid_release_metadata(tmp_path: Path) -> None:
     assert "expected semantic version X.Y.Z" in result.stderr
 
 
+def test_rerun_notes_start_at_the_previous_release(tmp_path: Path) -> None:
+    import shutil
+
+    from scripts.prepare_release_changelog import prepare_release_changelog
+
+    repo = tmp_path / "app_code"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(REPO_ROOT / "scripts" / "changelog_section.sh", repo / "scripts")
+    (repo / "CHANGELOG.md").write_text(_changelog(""))
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=Test"]
+            + ["-c", "user.email=test@example.com", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init")
+    git("add", ".")
+    git("commit", "-qm", "chore: previous release")
+    git("tag", "v0.5.5")
+    (repo / "fix.txt").write_text("fix\n")
+    git("add", ".")
+    git("commit", "-qm", "fix: restore capture")
+    git("tag", "v0.5.6")
+
+    notes = prepare_release_changelog(repo, "0.5.6")
+
+    assert "fix: restore capture" in notes
+    assert "previous release" not in notes
+
+
 def test_release_workflow_uses_and_archives_unreleased_notes() -> None:
     workflow = (REPO_ROOT / ".github/workflows/build-release.yml").read_text()
 
