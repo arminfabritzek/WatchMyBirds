@@ -598,49 +598,26 @@ def fetch_random_favorites(
     return cur.fetchall()
 
 
-def fetch_gallery_total_species_count(conn: sqlite3.Connection) -> int:
-    """Count named species in the current observation view."""
-    return conn.execute(
-        "SELECT COUNT(DISTINCT species_key) FROM current_observations WHERE admitted"
-    ).fetchone()[0]
-
-
-def fetch_species_story_board_candidates(
+def fetch_species_board_snapshot(
     conn: sqlite3.Connection,
     *,
-    total_limit: int = 12,
-    frames_per_species: int = 3,
-    excluded_species: Iterable[str] | None = None,
-) -> list[sqlite3.Row]:
-    """Return a bounded, SQL-ranked candidate set for the homepage board.
+    frames_per_species: int = 20,
+    visited_limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Rank every admitted species and keep photo keys for the board's candidates.
 
-    The legacy homepage path hydrated every visible detection, grouped all
-    events in Python, then kept only 12 species and up to 3 images each. On
-    long-running stations this made the first byte wait scale with the entire
-    database. This query keeps the expensive scan inside SQLite and returns at
-    most ``total_limit * frames_per_species`` rows to Python.
-
-    Species a person starred, then species a person confirmed, come first in a
-    random order per call; the most visited follow. Within a species, starred
-    photos come first, then person-confirmed ones.
+    This reads the whole archive, so only the nightly Best of Species job runs
+    it. Every species keeps its visit statistics. Species a person starred or
+    confirmed, and the ``visited_limit`` most visited ones, also keep up to
+    ``frames_per_species`` observation keys: starred photos first, then
+    person-confirmed ones, then the shared cover order.
     """
-    total_limit = max(1, int(total_limit or 1))
     frames_per_species = max(1, int(frames_per_species or 1))
-    excluded = [str(species) for species in (excluded_species or []) if species]
-
-    species_filter_sql = ""
-    params: list[Any] = []
-    if excluded:
-        placeholders = ",".join("?" for _ in excluded)
-        species_filter_sql = f"AND species_key NOT IN ({placeholders})"
-        params.extend(excluded)
-
-    params.extend([total_limit, frames_per_species])
-
+    visited_limit = max(1, int(visited_limit or 1))
     query = f"""
     WITH eligible AS MATERIALIZED (
-        SELECT o.object_key, o.detection_id, o.image_filename, o.species_key,
-            o.timestamp, o.timestamp AS image_timestamp, o.score, o.is_favorite,
+        SELECT o.object_key, o.detection_id, o.species_key, o.timestamp,
+            o.timestamp AS image_timestamp, o.score, o.is_favorite,
             o.quality_gallery_ok, o.ptz_origin, o.is_gallery_eligible,
             o.aesthetic_score, o.bbox_quality, (o.origin = 'human') AS person_checked,
             CAST(strftime('%s', substr(o.timestamp, 1, 4) || '-' ||
@@ -648,7 +625,7 @@ def fetch_species_story_board_candidates(
                 substr(o.timestamp, 10, 2) || ':' || substr(o.timestamp, 12, 2) || ':' ||
                 substr(o.timestamp, 14, 2)) AS INTEGER) AS image_epoch
         FROM current_observations o
-        WHERE o.admitted {species_filter_sql}
+        WHERE o.admitted
     ),
     ordered_events AS (
         SELECT species_key, image_timestamp, image_epoch, score, is_favorite, person_checked,
@@ -667,32 +644,24 @@ def fetch_species_story_board_candidates(
             END AS visit_count,
             MAX(image_timestamp) AS last_seen_timestamp,
             MAX(COALESCE(score, 0)) AS best_cover_score,
-            MAX(COALESCE(is_favorite, 0) != 0) AS is_favorite_available,
-            MAX(person_checked) AS human_confirmed
+            MAX(COALESCE(is_favorite, 0) != 0) AS starred,
+            MAX(person_checked) AS confirmed
         FROM ordered_events
         GROUP BY species_key
     ),
     ranked_species AS (
-        SELECT
-            species_stats.*,
-            COUNT(*) OVER () AS total_species_count,
+        SELECT species_stats.*,
             ROW_NUMBER() OVER (
-                ORDER BY
-                    is_favorite_available DESC,
-                    human_confirmed DESC,
-                    CASE WHEN is_favorite_available OR human_confirmed
-                        THEN RANDOM() END,
-                    visit_count DESC,
+                ORDER BY visit_count DESC,
                     substr(last_seen_timestamp, 1, 8) DESC,
                     last_seen_timestamp DESC,
                     best_cover_score DESC,
                     species_key ASC
-            ) AS species_rank
+            ) AS visit_rank
         FROM species_stats
     ),
     ranked_frames AS (
-        SELECT
-            e.*,
+        SELECT e.species_key, e.object_key,
             ROW_NUMBER() OVER (
                 PARTITION BY e.species_key
                 ORDER BY (COALESCE(e.is_favorite, 0) != 0) DESC,
@@ -701,46 +670,68 @@ def fetch_species_story_board_candidates(
             ) AS frame_rank
         FROM eligible e
         JOIN ranked_species rs ON rs.species_key = e.species_key
-        WHERE rs.species_rank <= ?
+        WHERE rs.starred OR rs.confirmed OR rs.visit_rank <= ?
     )
-    SELECT rf.*,
-        rs.species_rank,
-        rs.total_species_count,
-        rf.frame_rank,
-        rs.visit_count,
-        rs.last_seen_timestamp,
-        rs.best_cover_score,
-        rs.is_favorite_available,
-        rs.human_confirmed
-    FROM ranked_frames rf
-    JOIN ranked_species rs ON rs.species_key = rf.species_key
-    WHERE rf.frame_rank <= ?
-    ORDER BY rs.species_rank ASC, rf.frame_rank ASC
+    SELECT rs.species_key, rs.visit_count, rs.last_seen_timestamp,
+        rs.best_cover_score, rs.confirmed, rs.visit_rank, rf.object_key
+    FROM ranked_species rs
+    LEFT JOIN ranked_frames rf
+        ON rf.species_key = rs.species_key AND rf.frame_rank <= ?
+    ORDER BY rs.visit_rank ASC, rf.frame_rank ASC
     """
-
-    ranked = [dict(row) for row in conn.execute(query, params)]
-    # Rank a narrow projection once, then hydrate only the winning photos. Wide
-    # observation rows include history warnings and JSON that ranking never uses.
-    names = sorted({row["image_filename"] for row in ranked})
-    observations = {}
-    for start in range(0, len(names), 400):
-        batch = names[start : start + 400]
-        marks = ",".join("?" for _ in batch)
-        observations.update(
-            (row["object_key"], dict(row))
-            for row in conn.execute(
-                f"SELECT * FROM current_observations WHERE image_filename IN ({marks})",
-                batch,
-            )
+    species: dict[str, dict[str, Any]] = {}
+    for row in conn.execute(query, (visited_limit, frames_per_species)):
+        entry = species.setdefault(
+            row["species_key"],
+            {
+                "species_key": row["species_key"],
+                "visit_count": int(row["visit_count"] or 0),
+                "last_seen_timestamp": row["last_seen_timestamp"] or "",
+                "best_cover_score": float(row["best_cover_score"] or 0.0),
+                "confirmed": bool(row["confirmed"]),
+                "visit_rank": int(row["visit_rank"]),
+                "frames": [],
+            },
         )
-    selected = []
-    for row in ranked:
-        observation = observations.get(row["object_key"])
-        if observation is None:  # A concurrent cleanup may have removed it.
-            continue
-        observation.update(row)
-        selected.append(observation)
-    return hydrate_observations(conn, selected)
+        if row["object_key"]:
+            entry["frames"].append(row["object_key"])
+    return list(species.values())
+
+
+def fetch_observations_by_keys(
+    conn: sqlite3.Connection, object_keys: Iterable[str], *, starred: bool = False
+) -> list[dict]:
+    """Current admitted observations for stored keys, ready for display.
+
+    Deleted, rejected and no-bird photos are absent from the result; a
+    relabeled photo comes back under its current species. ``starred`` keeps
+    the photos the Favorites page lists instead, starred unknown birds included.
+    """
+    condition = _STARRED if starred else "admitted"
+    ids: dict[str, list[int]] = {"detection": [], "manual": []}
+    for key in dict.fromkeys(object_keys):
+        kind, _, number = str(key).partition(":")
+        if kind in ids and number.isdigit():
+            ids[kind].append(int(number))
+    rows: list[dict] = []
+    # Filtering by the id columns keeps the view's indexes; object_key is computed.
+    for column, values in (
+        ("detection_id", ids["detection"]),
+        ("manual_object_id", ids["manual"]),
+    ):
+        for start in range(0, len(values), 400):
+            batch = values[start : start + 400]
+            marks = ",".join("?" for _ in batch)
+            rows.extend(
+                dict(row)
+                for row in conn.execute(
+                    "SELECT *, (origin = 'human') AS person_checked "
+                    f"FROM current_observations WHERE {column} IN ({marks}) "
+                    f"AND {condition}",
+                    batch,
+                )
+            )
+    return hydrate_observations(conn, rows)
 
 
 def fetch_sibling_detections(
@@ -1572,17 +1563,16 @@ def fetch_favorites_page(
     return hydrate_observations(conn, [dict(row) for row in rows]), total, page
 
 
-def fetch_favorite_sample(conn: sqlite3.Connection, *, limit: int = 48) -> list[dict]:
-    """A random sample of the starred photos the Favorites page lists."""
-    limit = max(1, min(int(limit), 200))
-    # Few photos carry a star; narrowing by id first avoids a full view scan.
+def fetch_starred_observations(conn: sqlite3.Connection) -> list[dict]:
+    """Narrow rows of every starred photo the Favorites page lists."""
+    # The literal is_favorite != 0 term lets SQLite use the partial star index.
     rows = conn.execute(
-        "SELECT * FROM current_observations WHERE detection_id IN "
+        "SELECT object_key, detection_id, image_filename, species_key, timestamp "
+        "FROM current_observations WHERE detection_id IN "
         "(SELECT detection_id FROM detections WHERE is_favorite != 0) "
-        f"AND {_STARRED} ORDER BY RANDOM() LIMIT ?",
-        [limit],
+        f"AND {_STARRED}"
     )
-    return hydrate_observations(conn, [dict(row) for row in rows])
+    return [dict(row) for row in rows]
 
 
 def clear_favorites(conn: sqlite3.Connection, detection_ids: Iterable[int]) -> int:

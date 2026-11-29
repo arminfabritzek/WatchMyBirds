@@ -120,6 +120,10 @@ class PathManager:
         """Return the bounded local storage-accounting history."""
         return self.base_dir / "storage_usage.json"
 
+    def get_species_board_snapshot_path(self) -> Path:
+        """Return the nightly Best of Species photo-key snapshot."""
+        return self.base_dir / "species_board.json"
+
     def get_database_path(self) -> Path:
         return self.base_dir / "images.db"
 

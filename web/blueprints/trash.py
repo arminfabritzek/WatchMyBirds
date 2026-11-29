@@ -25,7 +25,6 @@ from utils.species_names import (
     build_species_picker_entries,
     load_common_names,
 )
-from web import web_interface
 from web.blueprints.auth import login_required
 from web.security import error_response
 from web.security import safe_log_value as _slv
@@ -334,7 +333,6 @@ def toggle_favorite():
         )
         conn.commit()
         gallery_service.invalidate_cache()
-        web_interface.invalidate_best_species_cache()
 
         logger.info(
             "Detection %s favorite=%s",

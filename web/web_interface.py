@@ -1,10 +1,7 @@
 import logging
 import os
 import secrets
-import time
-from datetime import datetime
 from pathlib import Path
-from threading import Lock
 
 from flask import (
     Flask,
@@ -27,96 +24,9 @@ from web.blueprints.auth import auth_bp
 from web.security import safe_log_value as _slv
 from web.services import (
     gallery_service,
+    species_board_service,
+    ticker_stats_service,
 )
-
-_BEST_SPECIES_CACHE_TTL_SECONDS = 30
-_best_species_cache: dict = {"timestamp": 0.0, "payload": None}
-
-
-def invalidate_best_species_cache() -> None:
-
-    _best_species_cache["timestamp"] = 0.0
-    _best_species_cache["payload"] = None
-    _best_species_cache["generation"] = object()
-
-
-_TICKER_STATS_CACHE_TTL_SECONDS = 60
-_ticker_stats_cache: dict = {"key": None, "timestamp": 0.0, "payload": None}
-
-
-_module_logger = logging.getLogger(__name__)
-
-
-def _ticker_cache_key() -> tuple[str, float]:
-    today_iso = datetime.now().strftime("%Y-%m-%d")
-    try:
-        threshold = float(get_config()["GALLERY_DISPLAY_THRESHOLD"])
-    except Exception:
-        threshold = 0.0
-    return today_iso, threshold
-
-
-def _compute_ticker_dashboard_stats() -> dict:
-    cache_key = _ticker_cache_key()
-    today_iso = cache_key[0]
-
-    now_ts = time.time()
-    if (
-        _ticker_stats_cache["key"] == cache_key
-        and (now_ts - float(_ticker_stats_cache["timestamp"] or 0.0))
-        < _TICKER_STATS_CACHE_TTL_SECONDS
-        and isinstance(_ticker_stats_cache["payload"], dict)
-    ):
-        return _ticker_stats_cache["payload"]
-
-    stats = {
-        "today_visits": 0,
-        "total_species": 0,
-        "today_busiest_hour": "",
-        "today_species_count": 0,
-    }
-    try:
-        from core import gallery_core as _gc
-        from web.services import db_service as _dbs
-
-        with _dbs.closing_connection() as conn:
-            try:
-                stats["total_species"] = _dbs.fetch_gallery_total_species_count(conn)
-            except Exception:
-                _module_logger.debug(
-                    "ticker stats: total_species fetch failed", exc_info=True
-                )
-            try:
-                today_rows = [
-                    dict(row)
-                    for row in _dbs.fetch_detections_for_gallery(
-                        conn, today_iso, order_by="time"
-                    )
-                ]
-                summary = _gc.summarize_observations(today_rows)
-                s = summary["summary"]
-                stats["today_visits"] = int(s.get("total_observations", 0) or 0)
-                stats["today_species_count"] = len(s.get("species_counts", {}) or {})
-                hour_buckets: dict[str, int] = {}
-                for det in summary.get("detections", today_rows):
-                    ts = det.get("image_timestamp", "") or ""
-                    if len(ts) >= 11:
-                        hh = ts[9:11]
-                        hour_buckets[hh] = hour_buckets.get(hh, 0) + 1
-                if hour_buckets:
-                    peak = max(hour_buckets.items(), key=lambda kv: kv[1])[0]
-                    stats["today_busiest_hour"] = f"{peak}:00"
-            except Exception:
-                _module_logger.debug(
-                    "ticker stats: today aggregation failed", exc_info=True
-                )
-    except Exception:
-        _module_logger.debug("ticker stats: outer wrapper failed", exc_info=True)
-
-    _ticker_stats_cache["key"] = cache_key
-    _ticker_stats_cache["timestamp"] = now_ts
-    _ticker_stats_cache["payload"] = stats
-    return stats
 
 
 def create_web_interface(detection_manager, system_monitor=None):
@@ -159,7 +69,12 @@ def create_web_interface(detection_manager, system_monitor=None):
     project_root = os.path.dirname(os.path.dirname(__file__))
     template_folder = os.path.join(project_root, "templates")
     server = Flask(__name__, template_folder=template_folder)
-    server.extensions["homepage_archive_lock"] = Lock()
+    species_board = species_board_service.SpeciesBoardService()
+    ticker_stats = ticker_stats_service.TickerStats(
+        species_keys=species_board.species_keys
+    )
+    server.extensions["species_board"] = species_board
+    server.extensions["ticker_stats"] = ticker_stats
 
     Compress(server)
     server.config["COMPRESS_MIMETYPES"] = ["text/html", "application/json"]
@@ -221,16 +136,6 @@ def create_web_interface(detection_manager, system_monitor=None):
         if "_csrf_token" not in session:
             session["_csrf_token"] = secrets.token_hex(32)
 
-        if (
-            hasattr(g, "ticker_dashboard_stats")
-            and g.ticker_dashboard_stats.get("total_species") is not None
-        ):
-            _ticker_stats_cache.update(
-                key=_ticker_cache_key(),
-                timestamp=time.time(),
-                payload=g.ticker_dashboard_stats,
-            )
-
         is_authenticated = bool(session.get("authenticated"))
         warn = is_authenticated and _auth.is_default_password()
         return {
@@ -253,7 +158,7 @@ def create_web_interface(detection_manager, system_monitor=None):
             "ticker_dashboard_stats": (
                 g.ticker_dashboard_stats
                 if hasattr(g, "ticker_dashboard_stats")
-                else _compute_ticker_dashboard_stats()
+                else ticker_stats.stats()
             ),
             "footer_commit": _footer_commit,
             "footer_build_date": _footer_build_date,

@@ -2,7 +2,7 @@
 {% from 'components/homepage_species_board.html' import render_species_board with context %}
 {% from 'components/detection_modal.html' import render_modal %}
 {% from 'partials/tile_toolbox.html' import tile_toolbox with context %}
-<div data-homepage-archive-result data-total-species="{{ dashboard_stats.total_species }}">
+<div data-homepage-archive-result{% if dashboard_stats.total_species is not none %} data-total-species="{{ dashboard_stats.total_species }}"{% endif %}>
     {% if favorite_strip %}
     <div class="quiet-preview homepage-favorites">
         <div class="quiet-preview__head">
@@ -41,7 +41,7 @@
     {% else %}
     <div class="quiet-preview best-species-board">
         <div class="quiet-preview__head"><h2 class="quiet-preview__title">Best of Species</h2></div>
-        <p>No species recorded yet.</p>
+        <p>{{ 'Best of Species is being prepared and appears on your next visit.' if best_species_preparing else 'No species recorded yet.' }}</p>
     </div>
     {% endif %}
 </div>

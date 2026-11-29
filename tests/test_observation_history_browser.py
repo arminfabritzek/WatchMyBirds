@@ -19,11 +19,10 @@ def test_blurry_admitted_bird_in_history_surfaces(
     local_db_app: Flask, tmp_path: Path, width: int, theme: str
 ) -> None:
     api = pytest.importorskip("playwright.sync_api")
+    from core import species_board_snapshot
     from core.gallery_core import invalidate_cache
-    from web.web_interface import invalidate_best_species_cache
 
     invalidate_cache()
-    invalidate_best_species_cache()
     with closing_connection() as conn:
         filename = seed(conn, identifier=42, species="Pica_pica", quality=0)
         from config import get_config
@@ -38,6 +37,7 @@ def test_blurry_admitted_bird_in_history_surfaces(
             path.parent.mkdir(parents=True, exist_ok=True)
             Image.new("RGB", (600, 400), (115, 130, 110)).save(path)
         seed(conn, identifier=43, species="Picus_viridis", state="uncertain")
+    species_board_snapshot.refresh()
     with api.sync_playwright() as playwright:
         try:
             browser = playwright.chromium.launch()

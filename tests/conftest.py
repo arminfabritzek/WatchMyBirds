@@ -46,6 +46,14 @@ def reset_config_in_place() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _count_ticker_figures_inline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A background count could outlive the test's temporary database."""
+    from web.services import ticker_stats_service
+
+    monkeypatch.setattr(ticker_stats_service, "start_background", lambda work: work())
+
+
+@pytest.fixture(autouse=True)
 def _isolate_process_globals():
     """Drop cached singletons around every test."""
     path_manager._instance = None

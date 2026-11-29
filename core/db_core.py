@@ -33,10 +33,7 @@ from utils.db import (
     fetch_detections_last_24h as _fetch_detections_last_24h,
 )
 from utils.db import (
-    fetch_favorite_sample as _fetch_favorite_sample,
-)
-from utils.db import (
-    fetch_gallery_total_species_count as _fetch_gallery_total_species_count,
+    fetch_observations_by_keys as _fetch_observations_by_keys,
 )
 from utils.db import (
     fetch_random_favorites as _fetch_random_favorites,
@@ -60,7 +57,7 @@ from utils.db import (
     fetch_review_queue_item_by_identity as _fetch_review_queue_item_by_identity,
 )
 from utils.db import (
-    fetch_species_story_board_candidates as _fetch_species_story_board_candidates,
+    fetch_starred_observations as _fetch_starred_observations,
 )
 from utils.db import (
     fetch_trash_candidate_selection_in_date_range as _fetch_trash_candidate_selection_in_date_range,
@@ -151,27 +148,12 @@ def fetch_random_favorites(conn, limit: int = 6) -> list:
     return _fetch_random_favorites(conn, limit=limit)
 
 
-def fetch_favorite_sample(conn, limit: int = 48) -> list[dict]:
-    return _fetch_favorite_sample(conn, limit=limit)
+def fetch_starred_observations(conn) -> list[dict]:
+    return _fetch_starred_observations(conn)
 
 
-def fetch_gallery_total_species_count(conn) -> int:
-    return _fetch_gallery_total_species_count(conn)
-
-
-def fetch_species_story_board_candidates(
-    conn,
-    *,
-    total_limit: int = 12,
-    frames_per_species: int = 3,
-    excluded_species=None,
-) -> list:
-    return _fetch_species_story_board_candidates(
-        conn,
-        total_limit=total_limit,
-        frames_per_species=frames_per_species,
-        excluded_species=excluded_species,
-    )
+def fetch_observations_by_keys(conn, object_keys, *, starred=False) -> list[dict]:
+    return _fetch_observations_by_keys(conn, object_keys, starred=starred)
 
 
 def fetch_detection_species_summary(conn, date_iso: str) -> list:

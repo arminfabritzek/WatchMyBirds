@@ -7,18 +7,15 @@ Extracted from the ``create_web_interface`` factory closure in
 route plus its formatting helpers as top-level functions.
 
 The data helpers this route leans on (``enrich_species_board``,
-``fetch_best_species_pools``, ``render_best_species_board``,
-``pick_cover_for_group``,
+``render_best_species_board``, ``pick_cover_for_group``,
 ``build_detection_view_dict``, ``date_iso_from_timestamp``, ``get_species_key``,
 ``get_common_name``, plus ``COMMON_NAMES`` / ``UNKNOWN_SPECIES_KEY``) live in
 ``web/view_helpers.py`` and are read live (``COMMON_NAMES`` is the same dict
 object mutated in place on a locale change).
 
-The best-species board cache is deliberately *not* owned here: its canonical
-home stays ``web.web_interface`` because ``web/blueprints/trash.py`` imports
-``invalidate_best_species_cache`` from there and a test inspects
-``web_interface._best_species_cache`` directly. This module reads and writes the
-*same* dict object via ``web_interface`` so invalidation stays coherent.
+Best of Species reads the nightly snapshot and live stars through the
+``species_board`` service; the shared ticker figures come from the
+``ticker_stats`` service. Both live in ``current_app.extensions``.
 
 The dashboard route is registered via ``add_url_rule`` with ``endpoint="index"``
 on the blueprint, so under Flask's blueprint namespacing it resolves as
@@ -26,17 +23,17 @@ on the blueprint, so under Flask's blueprint namespacing it resolves as
 endpoint by name (there are no ``url_for("index")`` callers in the codebase).
 """
 
-import time
+import random
 from datetime import datetime
 
 from flask import Blueprint, Response, current_app, g, render_template
 
 from config import get_config
+from core.gallery_core import today_figures
 from core.species_colours import assign_species_colours as _assign_species_colours
 from logging_config import get_logger
 from utils.cover_selection import cover_sort_key
 from web import view_helpers
-from web import web_interface as _web_interface
 from web.services import db_service, gallery_service
 
 logger = get_logger(__name__)
@@ -177,15 +174,12 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
             dashboard_stats["today_visits"] = today_summary_stats["total_observations"]
             species_visit_counts = today_summary_stats["species_counts"]
             today_rows = today_summary["detections"]
-
-            hour_buckets: dict[str, int] = {}
-            for _det in today_rows:
-                _ts = _det.get("image_timestamp", "") or ""
-                if len(_ts) >= 11:
-                    hour_buckets[_ts[9:11]] = hour_buckets.get(_ts[9:11], 0) + 1
-            if hour_buckets:
-                _peak = max(hour_buckets.items(), key=lambda kv: kv[1])[0]
-                dashboard_stats["today_busiest_hour"] = f"{_peak}:00"
+            # The ticker reuses this count instead of scanning today again.
+            figures = current_app.extensions["ticker_stats"].publish(
+                today_iso, today_figures(today_summary)
+            )
+            dashboard_stats["today_busiest_hour"] = figures["busiest_hour"]
+            dashboard_stats["total_species"] = figures["total_species"]
         except Exception as e:
             logger.error(f"Error fetching today observation stats: {e}")
 
@@ -335,54 +329,38 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
     best_species_preview = []
     best_species_modal_dets = []
     favorite_strip = []
-    cache = _web_interface._best_species_cache
-    database_key = str(get_config()["OUTPUT_DIR"])
+    best_species_preparing = False
     if archive_only:
         try:
-            # Concurrent browsers share one rebuild, instead of each sorting
-            # the entire archive. Cache photo pools, never current human answers.
-            with current_app.extensions["homepage_archive_lock"]:
-                payload = cache.get("payload")
-                if (
-                    payload is None
-                    or payload.get("database") != database_key
-                    or time.time() - float(cache.get("timestamp") or 0)
-                    >= _web_interface._BEST_SPECIES_CACHE_TTL_SECONDS
-                ):
-                    generation = cache.get("generation")
-                    pools, modal_rows = view_helpers.fetch_best_species_pools(
-                        total_limit=12, frames_per_species=20
-                    )
-                    payload = {
-                        "database": database_key,
-                        "pools": pools,
-                        "modal_rows": modal_rows,
-                        "favorites": view_helpers.fetch_favorite_pool(),
-                        "total_species": pools[0].get("total_species_count", 0)
-                        if pools
-                        else 0,
-                    }
-                    if cache.get("generation") is generation:
-                        cache.update(timestamp=time.time(), payload=payload)
+            rng = random.Random()
+            species_board = current_app.extensions["species_board"]
+            ticker_stats = current_app.extensions["ticker_stats"]
+            board = species_board.load_board(
+                rng=rng, today_last_seen=ticker_stats.today_last_seen()
+            )
             raw_best_board = view_helpers.render_best_species_board(
-                payload["pools"], total_limit=12, featured_count=3, frame_count=4
+                board.pools, total_limit=12, featured_count=3, frame_count=4, rng=rng
             )
             best_species_board = view_helpers.enrich_species_board(raw_best_board)
             best_species_preview = (
                 best_species_board["featured"] + best_species_board["grid"]
             )
+            best_species_preparing = board.preparing and not best_species_preview
             visible_ids = {
                 det.get("detection_id")
                 for card in best_species_preview
                 for det in (card, *card.get("story_frames", []))
             }
-            selected_rows = [
-                row
-                for row in payload["modal_rows"]
-                if row.get("detection_id") in visible_ids
-            ]
-            favorite_rows = view_helpers.pick_favorite_strip(
-                payload.get("favorites") or []
+            selected_rows = list(
+                {
+                    row["detection_id"]: row
+                    for pool in board.pools
+                    for row in pool["candidates"]
+                    if row.get("detection_id") in visible_ids
+                }.values()
+            )
+            favorite_rows = species_board.starred_photos(
+                view_helpers.pick_favorite_strip(board.starred, rng=rng)
             )
             sibling_keys = sorted(
                 {
@@ -401,21 +379,14 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
                 _build_modal_detection(row) for row in selected_rows
             ]
             favorite_strip = [_build_modal_detection(row) for row in favorite_rows]
-            dashboard_stats["total_species"] = payload["total_species"]
+            if board.species_keys is not None:
+                dashboard_stats["total_species"] = len(
+                    board.species_keys | set(ticker_stats.today_last_seen())
+                )
         except Exception:
             logger.exception("Error fetching homepage archive")
             return "Best of Species could not load. Please retry.", 503
-    else:
-        payload = cache.get("payload")
-        if (
-            payload is not None
-            and payload.get("database") == database_key
-            and time.time() - float(cache.get("timestamp") or 0)
-            < _web_interface._BEST_SPECIES_CACHE_TTL_SECONDS
-        ):
-            dashboard_stats["total_species"] = payload["total_species"]
 
-    # Cached photo pools must not cache the current human answers.
     view_helpers.enrich_modal_review_states(
         visual_summary
         + today_visitors_modal_dets
@@ -423,18 +394,8 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         + favorite_strip
     )
 
-    # The shared ticker renders on this page too. Reuse this request's computed
-    # totals instead of scanning the same observation history a second time.
-    g.ticker_dashboard_stats = (
-        {}
-        if archive_only
-        else {
-            "today_visits": dashboard_stats.get("today_visits", 0),
-            "total_species": dashboard_stats.get("total_species", 0),
-            "today_busiest_hour": dashboard_stats.get("today_busiest_hour", ""),
-            "today_species_count": len(species_visit_counts),
-        }
-    )
+    if archive_only:
+        g.ticker_dashboard_stats = {}
 
     return render_template(
         "partials/homepage_archive.html" if archive_only else "stream.html",
@@ -451,6 +412,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         best_species_preview=best_species_preview,
         best_species_modal_dets=best_species_modal_dets,
         favorite_strip=favorite_strip,
+        best_species_preparing=best_species_preparing,
     )
 
 

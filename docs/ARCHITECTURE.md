@@ -55,6 +55,15 @@ under `BEGIN IMMEDIATE`, skipping deleted observations and newer corrections.
 The worker owns these short transactions and requires an idle connection.
 Originals and the previous thumbnail survive failed rendering or publication.
 
+### `core/species_board_snapshot.py`
+The nightly `species_board` job ranks the archive once per UTC day and stores
+species statistics and observation keys, never images, in `species_board.json`
+through `PathManager`. Homepage requests never rank the archive; they verify
+the drawn keys live. A missing, damaged or outdated snapshot, including one
+written for a database file that has since been replaced, counts as absent:
+the board shows starred species only and requests a rebuild at most every 15
+minutes.
+
 ### `detectors/detection_manager.py`
 *   **Target:** Orchestrate capture, detection, classification, scoring, persistence, and notifications through specialized services.
 *   **Current composition:** The manager constructs `ImageClassifier`, wraps the selected backend in `ClassificationService`, initializes capture and database context, and coordinates the scoring pipeline. Classifier construction is not a forbidden inference path; classification work belongs in the service.

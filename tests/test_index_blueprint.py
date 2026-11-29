@@ -127,6 +127,13 @@ def local_db_app(monkeypatch, tmp_path):
         yield app
 
 
+def _build_species_board() -> None:
+    """Write the nightly Best of Species snapshot for the current database."""
+    from core import species_board_snapshot
+
+    species_board_snapshot.refresh()
+
+
 @pytest.fixture
 def seeded_client(local_db_app):
     today_iso = datetime.now().strftime("%Y-%m-%d")
@@ -151,6 +158,7 @@ def seeded_client(local_db_app):
             decision_state="confirmed",
             score=0.96,
         )
+    _build_species_board()
 
     with local_db_app.test_client() as client:
         with client.session_transaction() as session:
@@ -320,7 +328,7 @@ def test_modal_rows_carry_the_image_filename(seeded_client):
     assert checked, "fixture produced no modal rows to check"
 
 
-def test_homepage_refreshes_canonical_answers_for_cached_modals_and_siblings(
+def test_homepage_shows_current_answers_for_stored_photos_and_siblings(
     seeded_client,
 ) -> None:
     from core.human_label_core import HumanAnswer, LabelProvenance, record_human_answer
@@ -354,6 +362,9 @@ def test_homepage_refreshes_canonical_answers_for_cached_modals_and_siblings(
                 provenance,
             )
             conn.commit()
+        if species != row["species_key"]:
+            # A relabeled photo joins its new species with the next nightly run.
+            _build_species_board()
         checked = []
         for path in ("/", "/homepage/archive"):
             response, captured = _capture_index_context(client, path)
@@ -375,17 +386,19 @@ def test_homepage_refreshes_canonical_answers_for_cached_modals_and_siblings(
                             assert candidate["human_bbox_verdict"] == "suitable"
                             assert candidate["needs_review"] is False
         assert len(checked) >= 4
-        from web import web_interface
 
-        cached_modals = web_interface._best_species_cache["payload"]["modal_rows"]
-        assert all("human_review_state" not in item for item in cached_modals)
+
+def _no_archive_ranking():
+    return patch(
+        "core.species_board_snapshot.fetch_species_board_snapshot",
+        side_effect=AssertionError("archive ranking during a page load"),
+    )
 
 
 @pytest.mark.parametrize("empty_batch", [False, True])
 def test_archive_only_hydrates_visible_frame_companions(
     local_db_app: Flask, empty_batch: bool
 ) -> None:
-    from web import view_helpers, web_interface
     from web.services import gallery_service
 
     with db_connection.closing_connection() as conn:
@@ -397,7 +410,7 @@ def test_archive_only_hydrates_visible_frame_companions(
                 species="Parus_major",
                 decision_state="confirmed",
             )
-    web_interface.invalidate_best_species_cache()
+    _build_species_board()
     with (
         local_db_app.test_client() as client,
         patch.object(
@@ -414,10 +427,7 @@ def test_archive_only_hydrates_visible_frame_companions(
             "get_sibling_detections",
             wraps=gallery_service.get_sibling_detections,
         ) as single,
-        patch(
-            "web.view_helpers.fetch_best_species_pools",
-            wraps=view_helpers.fetch_best_species_pools,
-        ) as pools,
+        _no_archive_ranking(),
     ):
         with client.session_transaction() as session:
             session["authenticated"] = True
@@ -436,117 +446,143 @@ def test_archive_only_hydrates_visible_frame_companions(
             )
             assert len(batch.call_args.args[0]) == 4
         assert batch.call_count == 2  # Current companions on each response.
-        assert pools.call_count == 1  # Archive ranking shared by both requests.
         assert single.call_count == 0
 
 
-def test_homepage_does_not_wait_for_archive_counts_or_pools(
-    seeded_client: tuple[FlaskClient, str], monkeypatch: pytest.MonkeyPatch
+def test_homepage_does_not_wait_for_the_archive(
+    seeded_client: tuple[FlaskClient, str],
 ) -> None:
-    from web import web_interface
-    from web.services import db_service
-
-    web_interface.invalidate_best_species_cache()
-    monkeypatch.setattr(
-        web_interface,
-        "_ticker_stats_cache",
-        {"key": None, "timestamp": 0.0, "payload": None},
-    )
     client, _ = seeded_client
+    species_board = client.application.extensions["species_board"]
     with (
+        _no_archive_ranking() as ranking,
         patch.object(
-            db_service,
-            "fetch_gallery_total_species_count",
-            side_effect=AssertionError("full scan"),
-        ) as count,
-        patch(
-            "web.view_helpers.fetch_best_species_pools",
-            side_effect=AssertionError("ranking"),
-        ) as pools,
+            species_board, "load_board", side_effect=AssertionError("board")
+        ) as board,
     ):
         response = client.get("/")
     assert response.status_code == 200
     assert b"Loading your archive" in response.data
-    assert b"total: null" in response.data
-    assert count.call_count == pools.call_count == 0
-    assert web_interface._ticker_stats_cache["payload"] is None
+    assert b"total: 2," in response.data
+    assert ranking.call_count == board.call_count == 0
 
 
-def test_archive_total_comes_from_the_same_ranking(
+def test_homepage_total_waits_for_the_first_nightly_snapshot(
+    local_db_app: Flask,
+) -> None:
+    today = datetime.now().strftime("%Y%m%d")
+    with db_connection.closing_connection() as conn:
+        _seed_detection(
+            conn,
+            filename=f"{today}_120000_first.jpg",
+            timestamp=f"{today}_120000",
+            species="Parus_major",
+            decision_state="confirmed",
+        )
+    with local_db_app.test_client() as client:
+        response = client.get("/")
+    assert response.status_code == 200
+    assert b"total: null," in response.data
+
+
+def test_archive_total_counts_stored_and_today_species(
     seeded_client: tuple[FlaskClient, str],
 ) -> None:
-    from web import web_interface
-    from web.services import db_service
-
-    web_interface.invalidate_best_species_cache()
-    client, _ = seeded_client
-    with patch.object(
-        db_service,
-        "fetch_gallery_total_species_count",
-        side_effect=AssertionError("duplicate scan"),
-    ) as count:
+    client, today_iso = seeded_client
+    today = today_iso.replace("-", "")
+    with db_connection.closing_connection() as conn:
+        _seed_detection(
+            conn,
+            filename=f"{today}_130000_new.jpg",
+            timestamp=f"{today}_130000",
+            species="Sitta_europaea",
+            decision_state="confirmed",
+        )
+    assert b"total: 3," in client.get("/").data
+    with _no_archive_ranking():
         response = client.get("/homepage/archive")
     assert response.status_code == 200
-    assert b'data-total-species="2"' in response.data
-    assert count.call_count == 0
+    assert b'data-total-species="3"' in response.data
     assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_archive_failure_is_retryable_without_breaking_homepage(
     seeded_client: tuple[FlaskClient, str],
 ) -> None:
-    from web import web_interface
-
-    web_interface.invalidate_best_species_cache()
     client, _ = seeded_client
-    with patch(
-        "web.view_helpers.fetch_best_species_pools",
-        side_effect=RuntimeError("temporary DB error"),
+    species_board = client.application.extensions["species_board"]
+    with patch.object(
+        species_board, "load_board", side_effect=RuntimeError("temporary DB error")
     ):
         assert client.get("/").status_code == 200
         assert client.get("/homepage/archive").status_code == 503
     assert client.get("/homepage/archive").status_code == 200
 
 
-def test_concurrent_archive_requests_share_one_rebuild(local_db_app: Flask) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
+def test_first_start_shows_starred_species_and_requests_one_snapshot(
+    local_db_app: Flask,
+) -> None:
+    from web.services.species_board_service import SpeciesBoardService
 
-    from web import view_helpers, web_interface
+    with db_connection.closing_connection() as conn:
+        starred = _seed_detection(
+            conn,
+            filename="20200101_120000_magpie.jpg",
+            timestamp="20200101_120000",
+            species="Pica_pica",
+            decision_state="confirmed",
+        )
+        _seed_detection(
+            conn,
+            filename="20200101_130000_tit.jpg",
+            timestamp="20200101_130000",
+            species="Parus_major",
+            decision_state="confirmed",
+        )
+        conn.execute(
+            "UPDATE detections SET is_favorite = 1 WHERE detection_id = ?", (starred,)
+        )
+        conn.commit()
+    requests: list[str] = []
+    local_db_app.extensions["species_board"] = SpeciesBoardService(
+        request_rebuild=lambda: requests.append("snapshot")
+    )
+    with local_db_app.test_client() as client:
+        for _ in range(2):
+            response, captured = _capture_index_context(client, "/homepage/archive")
+            assert response.status_code == 200
+            board = captured["context"]["best_species_board"]
+            cards = board["featured"] + board["grid"]
+            assert [card["species_key"] for card in cards] == ["Pica_pica"]
+            assert cards[0]["detection_id"] == starred
+            assert captured["context"]["best_species_preparing"] is False
+    assert requests == ["snapshot"]
 
-    web_interface.invalidate_best_species_cache()
-    entered, release = Event(), Event()
-    fetch = view_helpers.fetch_best_species_pools
 
-    def slow_fetch(**kwargs: object) -> tuple[list[dict], list[dict]]:
-        entered.set()
-        assert release.wait(5)
-        return fetch(**kwargs)
+def test_first_start_without_stars_says_the_board_is_being_prepared(
+    local_db_app: Flask,
+) -> None:
+    from web.services.species_board_service import SpeciesBoardService
 
-    def request_archive() -> int:
-        with local_db_app.test_client() as client:
-            return client.get("/homepage/archive").status_code
-
-    with patch.object(
-        view_helpers, "fetch_best_species_pools", side_effect=slow_fetch
-    ) as build:
-        with ThreadPoolExecutor(max_workers=2) as workers:
-            first = workers.submit(request_archive)
-            try:
-                assert entered.wait(5)
-                second = workers.submit(request_archive)
-                with local_db_app.test_client() as client:
-                    assert client.get("/").status_code == 200
-                assert not first.done()
-            finally:
-                release.set()
-            assert first.result(timeout=5) == second.result(timeout=5) == 200
-        assert build.call_count == 1
+    with db_connection.closing_connection() as conn:
+        _seed_detection(
+            conn,
+            filename="20200101_120000_tit.jpg",
+            timestamp="20200101_120000",
+            species="Parus_major",
+            decision_state="confirmed",
+        )
+    local_db_app.extensions["species_board"] = SpeciesBoardService(
+        request_rebuild=lambda: None
+    )
+    with local_db_app.test_client() as client:
+        html = client.get("/homepage/archive").get_data(as_text=True)
+    assert "Best of Species is being prepared" in html
+    assert "data-homepage-archive-modals" in html
+    assert "data-total-species" not in html
 
 
 def test_manual_archive_photo_has_a_shared_editable_dialog(local_db_app: Flask) -> None:
-    from web import web_interface
-
     with db_connection.closing_connection() as conn:
         filename = "20200101_120000_manual.jpg"
         conn.execute(
@@ -560,7 +596,7 @@ def test_manual_archive_photo_has_a_shared_editable_dialog(local_db_app: Flask) 
             (filename,),
         )
         conn.commit()
-    web_interface.invalidate_best_species_cache()
+    _build_species_board()
     with local_db_app.test_client() as client:
         with client.session_transaction() as session:
             session["authenticated"] = True

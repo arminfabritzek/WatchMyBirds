@@ -184,10 +184,10 @@ def test_training_snapshot_work_is_bounded_by_selected_photos(
             assert large <= small * 4 + 1000, (before, after)
 
 
-def test_storyboard_tolerates_photo_deleted_between_ranking_and_hydration(
+def test_board_tolerates_photo_deleted_between_live_check_and_hydration(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from utils.db.detections import fetch_species_story_board_candidates
+    from utils.db.detections import fetch_observations_by_keys
 
     _reset_test_config(monkeypatch, tmp_path)
     name = "20260101_120000_removed.jpg"
@@ -197,14 +197,15 @@ def test_storyboard_tolerates_photo_deleted_between_ranking_and_hydration(
             "UPDATE detections SET decision_state='confirmed', decision_level='species'"
         )
         conn.commit()
-        assert fetch_species_story_board_candidates(conn)[0]["detection_id"] == did
+        key = f"detection:{did}"
+        assert fetch_observations_by_keys(conn, [key])[0]["detection_id"] == did
 
         class ConcurrentRemoval:
-            def execute(self, sql: str, params: object = ()) -> sqlite3.Cursor:
-                if sql.startswith(
-                    "SELECT * FROM current_observations WHERE image_filename IN"
-                ):
-                    conn.execute("DELETE FROM detections WHERE detection_id=?", (did,))
-                return conn.execute(sql, params)
+            def execute(self, sql: str, params: object = ()) -> object:
+                if "FROM current_observations WHERE detection_id IN" not in sql:
+                    return conn.execute(sql, params)
+                rows = conn.execute(sql, params).fetchall()
+                conn.execute("DELETE FROM detections WHERE detection_id=?", (did,))
+                return rows
 
-        assert fetch_species_story_board_candidates(ConcurrentRemoval()) == []
+        assert fetch_observations_by_keys(ConcurrentRemoval(), [key]) == []

@@ -226,6 +226,10 @@ def _init_schema(
 
     # Favorite flag (simple ❤️ toggle for cover image selection)
     _ensure_column_on_table(conn, "detections", "is_favorite", "INTEGER DEFAULT 0")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_detections_favorite "
+        "ON detections(detection_id) WHERE is_favorite != 0"
+    )
 
     # Aesthetic auto-tagging (nightly batch job, see scripts/aesthetic_tag_nightly.py).
     # aesthetic_score: float in [0, 1], CLIP zero-shot "facing camera" probability.

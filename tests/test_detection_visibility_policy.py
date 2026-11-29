@@ -9,11 +9,10 @@ from utils.db.detections import (
     fetch_detection_species_summary,
     fetch_detections_for_gallery,
     fetch_detections_last_24h,
-    fetch_gallery_total_species_count,
     fetch_hourly_counts,
     fetch_random_favorites,
     fetch_sibling_detections,
-    fetch_species_story_board_candidates,
+    fetch_species_board_snapshot,
     is_detection_visible_in_gallery,
 )
 
@@ -237,17 +236,13 @@ def test_visibility_policy_filters_gallery_like_surfaces():
         row["detection_id"] for row in fetch_random_favorites(conn, limit=10)
     }
     assert favorite_ids == {1, 2}
-    assert fetch_gallery_total_species_count(conn) == 2
-
-    board_rows = fetch_species_story_board_candidates(
-        conn,
-        total_limit=5,
-        frames_per_species=2,
-        excluded_species={"Unknown_species"},
-    )
-    board_ids = {row["detection_id"] for row in board_rows}
-    assert board_ids == {1, 2}
-    assert {row["species_key"] for row in board_rows} == {
+    board = fetch_species_board_snapshot(conn, frames_per_species=2)
+    assert len(board) == 2
+    assert {key for entry in board for key in entry["frames"]} == {
+        "detection:1",
+        "detection:2",
+    }
+    assert {entry["species_key"] for entry in board} == {
         "Visible_species",
         "Mixed_species",
     }
@@ -382,7 +377,9 @@ def test_gallery_queries_canonicalize_space_separated_species_labels():
 
     rows = list(fetch_detections_for_gallery(conn, "2026-03-30", order_by="time"))
     assert [row["species_key"] for row in rows] == ["Parus_major", "Parus_major"]
-    assert fetch_gallery_total_species_count(conn) == 1
+    assert [entry["species_key"] for entry in fetch_species_board_snapshot(conn)] == [
+        "Parus_major"
+    ]
 
     summary = list(fetch_detection_species_summary(conn, "2026-03-30"))
     assert [(row["species"], row["count"]) for row in summary] == [("Parus_major", 2)]

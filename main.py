@@ -216,8 +216,8 @@ def _create_runtime():
         logger.warning(f"Aesthetic tag scheduler failed to start: {e}")
 
     # Start the Nightly Job Hub (generic registry for night-only batch
-    # work). Aesthetic-tagger, retention, sharpness scoring and crop upgrades
-    # register here
+    # work). Aesthetic-tagger, retention, sharpness scoring, crop upgrades and
+    # the Best of Species snapshot register here
     # so the Settings UI has one place to inspect / trigger / stop them.
     # The daily-fire loop fires registered jobs once per UTC night;
     # operators can also click "Run now" any time.
@@ -231,12 +231,14 @@ def _create_runtime():
             CropResolutionJob,
             RetentionJob,
             SharpnessJob,
+            SpeciesBoardJob,
         )
 
         register_job(AestheticTaggerJob())
         register_job(RetentionJob())
         register_job(SharpnessJob())
         register_job(CropResolutionJob())
+        register_job(SpeciesBoardJob())
 
         # Resource-heavy jobs wait for OD's night pause. Maintenance jobs
         # such as retention opt out of that gate and still receive one daily

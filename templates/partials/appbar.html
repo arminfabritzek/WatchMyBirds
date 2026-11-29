@@ -108,8 +108,7 @@
    the same numbers. The stream route additionally exports its own
    richer `dashboard_stats` / `visual_summary` (route locals shadow
    context-processor values), which is why we prefer those when present
-   — they reflect the same DB read the rest of the stream page uses,
-   without paying the 60s cache lag. #}
+   — they reflect the same DB read the rest of the stream page uses. #}
 {% set _td = ticker_dashboard_stats or {} %}
 <script>
     window.__ledTickerStats = {

@@ -86,8 +86,8 @@
                     <span class="best-species-card__name">{{ det.common_name }}</span>
                     <span class="best-species-card__latin">{{ det.latin_name | replace('_', ' ') }}</span>
                     <div class="best-species-card__facts">
-                        <span class="best-species-card__fact">Nearby {{ det.last_seen_display }}</span>
-                        <span class="best-species-card__fact">{{ det.visit_count }} visit{{ 's' if det.visit_count != 1 }} here</span>
+                        {% if det.last_seen_timestamp %}<span class="best-species-card__fact">Nearby {{ det.last_seen_display }}</span>{% endif %}
+                        {% if det.visit_count %}<span class="best-species-card__fact">{{ det.visit_count }} visit{{ 's' if det.visit_count != 1 }} here</span>{% endif %}
                     </div>
                 </div>
             </a>

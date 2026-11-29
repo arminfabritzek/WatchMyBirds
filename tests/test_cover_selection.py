@@ -17,8 +17,8 @@ from utils.db.detections import (
     fetch_daily_covers,
     fetch_detections_for_gallery,
     fetch_random_favorites,
+    fetch_species_board_snapshot,
     fetch_species_covers,
-    fetch_species_story_board_candidates,
 )
 
 
@@ -102,7 +102,7 @@ def test_all_selectors_choose_same_photo(
     assert build_bird_events(rows)[0].cover_detection_id == expected
     assert fetch_daily_covers(conn)[0]["detection_id"] == expected
     assert fetch_species_covers(conn)[0]["detection_id"] == expected
-    assert fetch_species_story_board_candidates(conn)[0]["detection_id"] == expected
+    assert fetch_species_board_snapshot(conn)[0]["frames"][0] == f"detection:{expected}"
     assert build_report(conn, {})["highlights"][0]["detection_id"] == expected
     monkeypatch.setattr("utils.daily_report.os.path.isfile", lambda _: True)
     best = _fetch_species_best_photos(conn, "2026-01-01")[0]

@@ -26,7 +26,7 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
     theme: str,
 ) -> None:
     api = pytest.importorskip("playwright.sync_api")
-    from web import view_helpers, web_interface
+    from core import species_board_snapshot
 
     local_db_app.context_processor(lambda: {"local_development": True})
     paths = PathManager(get_config()["OUTPUT_DIR"])
@@ -47,21 +47,22 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
             ):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 Image.new("RGB", (200, 150), (90, 130, 100)).save(path)
-    web_interface.invalidate_best_species_cache()
+    species_board_snapshot.refresh()
     entered, release = Event(), Event()
-    fetch = view_helpers.fetch_best_species_pools
+    species_board = local_db_app.extensions["species_board"]
+    load_board = species_board.load_board
     attempts = 0
 
-    def delayed(**kwargs: object) -> tuple[list[dict], list[dict]]:
+    def delayed(**kwargs: object) -> object:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise RuntimeError("temporary test failure")
         entered.set()
         assert release.wait(10)
-        return fetch(**kwargs)
+        return load_board(**kwargs)
 
-    monkeypatch.setattr(view_helpers, "fetch_best_species_pools", delayed)
+    monkeypatch.setattr(species_board, "load_board", delayed)
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -150,7 +151,7 @@ def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
     local_db_app: Flask,
 ) -> None:
     api = pytest.importorskip("playwright.sync_api")
-    from web import web_interface
+    from core import species_board_snapshot
 
     today = datetime.now().strftime("%Y%m%d")
     with closing_connection() as conn:
@@ -172,7 +173,7 @@ def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
             "UPDATE detections SET is_favorite = 1 WHERE detection_id = ?", (starred,)
         )
         conn.commit()
-    web_interface.invalidate_best_species_cache()
+    species_board_snapshot.refresh()
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()

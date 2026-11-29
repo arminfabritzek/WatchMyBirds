@@ -23,9 +23,9 @@ from utils.db.detections import (
     fetch_day_count,
     fetch_detections_for_gallery,
     fetch_detections_last_24h,
+    fetch_species_board_snapshot,
     fetch_species_covers,
     fetch_species_page,
-    fetch_species_story_board_candidates,
 )
 
 
@@ -117,7 +117,7 @@ def test_capture_species_agrees_in_every_channel(
             fetch_species_covers(conn),
             fetch_species_page(conn, species or "Unknown_species")[0],
             fetch_detections_last_24h(conn, "20260101"),
-            fetch_species_story_board_candidates(conn),
+            fetch_species_board_snapshot(conn),
             build_report(conn, {})["species"],
         ):
             assert [row["species_key"] for row in rows] == expected

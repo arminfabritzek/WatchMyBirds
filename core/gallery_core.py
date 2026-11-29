@@ -495,6 +495,47 @@ def summarize_observations(
     }
 
 
+def today_figures(summary: dict[str, Any]) -> dict[str, Any]:
+    """Ticker figures of one day's ``summarize_observations`` result."""
+    hours: dict[str, int] = {}
+    last_seen: dict[str, str] = {}
+    for det in summary.get("detections") or []:
+        stamp = str(det.get("image_timestamp") or "")
+        if len(stamp) >= 11:
+            hours[stamp[9:11]] = hours.get(stamp[9:11], 0) + 1
+        species = det.get("species_key")
+        if (
+            species
+            and species != "Unknown_species"
+            and stamp > last_seen.get(species, "")
+        ):
+            last_seen[species] = stamp
+    counts = summary.get("summary") or {}
+    return {
+        "visits": int(counts.get("total_observations") or 0),
+        "species_count": len(counts.get("species_counts") or {}),
+        "busiest_hour": f"{max(hours, key=hours.__getitem__)}:00" if hours else "",
+        "species_last_seen": last_seen,
+    }
+
+
+def order_board_species(species: list[dict], rng: random.Random) -> list[dict]:
+    """Starred species, then confirmed ones, each group in a new random order.
+
+    A person's star or species answer rules out a misidentified species without
+    any station-specific threshold. Without such answers the given order stays.
+    """
+    starred = [item for item in species if item.get("is_favorite_available")]
+    confirmed = [
+        item
+        for item in species
+        if item.get("human_confirmed") and not item.get("is_favorite_available")
+    ]
+    rng.shuffle(starred)
+    rng.shuffle(confirmed)
+    return (starred + confirmed) or list(species)
+
+
 def is_favorite(det: dict) -> bool:
     """True when a detection is marked as ❤️ favorite (manual gold label)."""
     return bool(int(det.get("is_favorite") or 0))

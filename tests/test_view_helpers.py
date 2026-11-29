@@ -298,37 +298,6 @@ def test_enrich_species_board_shapes_items_and_assigns_colours(monkeypatch):
     assert item["story_frames"][0]["species_colour"] == 7
 
 
-def test_fetch_best_species_pools_groups_by_species_and_dedupes_modals(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        view_helpers.db_service, "closing_connection", lambda: _FakeConn()
-    )
-    rows = [
-        {"species_key": "Parus_major", "detection_id": 1, "visit_count": 2},
-        {"species_key": "Parus_major", "detection_id": 2, "visit_count": 2},
-        {"species_key": "Erithacus_rubecula", "detection_id": 3, "visit_count": 1},
-        {"species_key": "Parus_major", "detection_id": 1, "visit_count": 2},  # dupe id
-    ]
-    monkeypatch.setattr(
-        view_helpers.db_service,
-        "fetch_species_story_board_candidates",
-        lambda conn, **kw: rows,
-    )
-
-    pools, modal_rows = view_helpers.fetch_best_species_pools()
-
-    # ordered by first appearance
-    assert [p["species_key"] for p in pools] == [
-        "Parus_major",
-        "Erithacus_rubecula",
-    ]
-    # Parus_major pool accumulated all its candidates (incl. dupe row)
-    assert len(pools[0]["candidates"]) == 3
-    # modal rows de-duplicated by detection_id
-    assert sorted(r["detection_id"] for r in modal_rows) == [1, 2, 3]
-
-
 def test_render_best_species_board_splits_featured_and_grid(monkeypatch):
     import core.gallery_core as gallery_core
 

@@ -629,51 +629,6 @@ def enrich_species_board(board: dict[str, list[dict]]) -> dict[str, list[dict]]:
     return enriched_board
 
 
-def fetch_best_species_pools(
-    *,
-    total_limit: int = 12,
-    frames_per_species: int = 20,
-) -> tuple[list[dict], list[dict]]:
-    with db_service.closing_connection() as conn:
-        rows = db_service.fetch_species_story_board_candidates(
-            conn,
-            total_limit=total_limit,
-            frames_per_species=frames_per_species,
-            excluded_species={UNKNOWN_SPECIES_KEY},
-        )
-
-    pools_by_species: dict[str, dict] = {}
-    ordered_species: list[str] = []
-    modal_rows_by_id: dict[int, dict] = {}
-
-    for row in rows:
-        det = dict(row)
-        species_key = det.get("species_key") or UNKNOWN_SPECIES_KEY
-        if species_key not in pools_by_species:
-            pools_by_species[species_key] = {
-                "species_key": species_key,
-                "total_species_count": int(det.get("total_species_count") or 0),
-                "visit_count": int(det.get("visit_count") or 0),
-                "last_seen_timestamp": det.get("last_seen_timestamp") or "",
-                "best_cover_score": float(det.get("best_cover_score") or 0.0),
-                "is_favorite_available": bool(
-                    int(det.get("is_favorite_available") or 0)
-                ),
-                "human_confirmed": bool(int(det.get("human_confirmed") or 0)),
-                "candidates": [],
-            }
-            ordered_species.append(species_key)
-
-        pools_by_species[species_key]["candidates"].append(det)
-
-        det_id = int(det.get("detection_id") or 0)
-        if det_id != 0:
-            modal_rows_by_id.setdefault(det_id, det)
-
-    species_pools = [pools_by_species[species] for species in ordered_species]
-    return species_pools, list(modal_rows_by_id.values())
-
-
 def render_best_species_board(
     species_pools: list[dict],
     *,
@@ -684,24 +639,17 @@ def render_best_species_board(
 ) -> dict[str, list[dict]]:
     """Show species a person starred or confirmed, in a new order per response.
 
-    A person's star or species answer rules out a misidentified species without
-    any station-specific threshold. Stations without such answers keep the
-    most visited species first.
+    Stations without such answers keep the most visited species first.
     """
-    from core.gallery_core import _choose_story_board_frames, person_checked_photo_key
+    from core.gallery_core import (
+        _choose_story_board_frames,
+        order_board_species,
+        person_checked_photo_key,
+    )
 
     rng = rng or random.Random()
-    starred = [pool for pool in species_pools if pool.get("is_favorite_available")]
-    confirmed = [
-        pool
-        for pool in species_pools
-        if pool.get("human_confirmed") and not pool.get("is_favorite_available")
-    ]
-    rng.shuffle(starred)
-    rng.shuffle(confirmed)
-    chosen = (starred + confirmed) or species_pools
     board_items: list[dict] = []
-    for pool in chosen[:total_limit]:
+    for pool in order_board_species(species_pools, rng)[:total_limit]:
         candidates = pool.get("candidates") or []
         primary, frames = _choose_story_board_frames(
             candidates,
@@ -726,11 +674,6 @@ def render_best_species_board(
         "featured": board_items[:featured_count],
         "grid": board_items[featured_count:total_limit],
     }
-
-
-def fetch_favorite_pool(limit: int = 48) -> list[dict]:
-    with db_service.closing_connection() as conn:
-        return db_service.fetch_favorite_sample(conn, limit=limit)
 
 
 def pick_favorite_strip(

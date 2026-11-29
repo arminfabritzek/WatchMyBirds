@@ -166,9 +166,6 @@ def test_a_selection_that_is_no_list_of_photo_numbers_is_refused(
 def test_the_home_page_favorites_drop_an_unstarred_photo_at_once(
     album: dict[str, int], owner: FlaskClient, route: str, payload_key: str
 ) -> None:
-    from web import web_interface
-
-    web_interface.invalidate_best_species_cache()
     marker = f'data-bs-target="#modal-stream-fav-{album["magpie"]}"'
     assert marker in owner.get("/homepage/archive").get_data(as_text=True)
 

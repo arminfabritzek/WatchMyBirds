@@ -232,9 +232,16 @@ The Live page renders its camera shell and today's observations without waiting
 for archive-wide statistics. Best of Species loads once in a separate request,
 with a visible loading status, an empty state and an explicit Retry on failure.
 Its species total updates the shared ticker when ready; an unknown total is
-omitted rather than displayed as zero. The existing 30-second photo-pool cache
-is shared by concurrent requests; current human answers are refreshed for every
-response. Only dialogs for displayed covers/frames are sent. Archive content
+omitted rather than displayed as zero. No page load ranks the archive: the
+nightly `Best of Species` job stores each species' statistics and up to 20
+photo keys. Each response reads all starred photos live and checks only the
+stored photos of the species it draws, so a star, deletion, no-bird answer or
+relabel shows on the next response. A species confirmed for the first time
+without a star, and confirmations of photos outside the stored ones, appear
+after the next nightly run. Until the first run, the board shows starred
+species only, or says it is being prepared. Cards omit visit and last-seen
+facts the snapshot does not know yet. Only dialogs for displayed covers/frames
+are sent. Archive content
 sits outside the periodically refreshed today's-visitors section so that refresh
 does not remove it or close an open archive viewer. Each refresh draws new
 frames, so it replaces the today's-visitors dialogs with its own and keeps only
@@ -247,7 +254,12 @@ lead photo is drawn anew from the species' starred photos, or else from its
 sharpest person-confirmed ones. Above it, a Favorites row
 shows six random starred photos, taking the species in turn, and links to
 `All Favorites`. The row loads with the archive and is hidden while nothing is
-starred. Changing a star clears the archive cache.
+starred.
+
+Every page shows the ticker's last counted figures at once. Today's figures are
+recounted in the background at most every five minutes, and the Live page
+hands over its own count. The species total combines the nightly snapshot with
+species seen today.
 
 Today's Visitors and Best of Species use the same fixed four-image budget,
 rendered as two equal columns and two rows without an image-count control.
