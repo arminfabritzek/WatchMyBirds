@@ -63,7 +63,9 @@ Only the restriction and the tie-breaker after the shared order differ.
 | Gallery day covers (`/gallery`) | Current observations of each day, excluding Unknown species | Rotates among favorites (`rotate_favorites=True`), then `detection_id` descending, then `object_key` | `fetch_daily_covers` via `fetch_gallery_days` in `utils/db/detections.py` |
 | Daily report / Telegram summary | Admitted observations of that day, per species | `object_key` ascending | `utils/daily_report.py` |
 | Live page species summary | Today's detections, per species | Random choice only among photos whose entire tuple is equal | `pick_cover_for_group` in `core/gallery_core.py` |
-| Today's visitors / Best of Species boards | Today's detections, or the SQL candidate pool (`fetch_species_story_board_candidates`, ranked by the shared order, then `detection_id` descending) | Main photo as in the row above. Up to three extra frames are drawn at random from the next six ranked photos on every page load | `build_species_story_board`, `_choose_story_board_frames` in `core/gallery_core.py` |
+| Today's visitors board | Today's detections | Main photo as in the row above. Up to three extra frames are drawn at random from the next six ranked photos on every page load | `build_species_story_board`, `_choose_story_board_frames` in `core/gallery_core.py` |
+| Best of Species board | Admitted observations of species a person starred, then of species a person confirmed or corrected; a station without such species uses the most visited ones (`fetch_species_story_board_candidates`) | Favorite, then person-confirmed (`person_checked_photo_key`), then the shared order and `detection_id` descending. The main photo is a random favorite when the species has one, otherwise a random one of its sharpest person-confirmed photos; up to three extra frames are drawn at random from the next six ranked photos on every response | `render_best_species_board` in `web/view_helpers.py`, `_choose_story_board_frames` in `core/gallery_core.py` |
+| Homepage Favorites row | A random sample of the photos the Favorites page lists (`fetch_favorite_sample`) | Six photos, taking the species in turn, one per image | `pick_favorite_strip` in `web/view_helpers.py` |
 | Random favorites | Admitted observations that are a favorite or an AI pick, best one per species | `RANDOM()` among exact ties; species order is random | `fetch_random_favorites` in `utils/db/detections.py` |
 | Retained best originals | Admitted observations with a known species and an original on disk; one place per photo and species | `object_key` ascending | `best_original_keys` in `core/best_originals.py` |
 | Event cover (Review) | Members of one event; context-only members are skipped when actionable members exist | Capture timestamp, then `detection_id` (both newest first) | `core/events.py` |
@@ -82,13 +84,18 @@ The species page and gallery day covers rotate among favorites. With
 `cover_order_sql(rotate_favorites=True)`, a `RANDOM()` term follows the
 favorite criterion, so every page load draws one of the species' or day's
 favorites. Photos without a star keep criteria 2–8, so a species or day
-without favorites shows the same photo on every load.
+without favorites shows the same photo on every load. The Best of Species
+board draws its lead at random among a species' favorites, or without
+favorites among its sharpest person-confirmed photos, in
+`_choose_story_board_frames(rotate_lead=True)`. A species with a single
+favorite keeps it as its lead.
 
 All other covers do not rotate. Reports, event covers, the Live page species
 summary and notifications always return the same photo for the same data.
 Randomness otherwise exists only in the extra frames of the Today's visitors
-and Best of Species boards, in the species order of the random-favorites list,
-and between photos whose complete ranking tuple is identical.
+and Best of Species boards, in the species order of Best of Species and the
+random-favorites list, in the homepage Favorites row, and between photos whose
+complete ranking tuple is identical.
 
 ## Known gaps
 

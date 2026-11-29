@@ -334,6 +334,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
     best_species_board = {"featured": [], "grid": []}
     best_species_preview = []
     best_species_modal_dets = []
+    favorite_strip = []
     cache = _web_interface._best_species_cache
     database_key = str(get_config()["OUTPUT_DIR"])
     if archive_only:
@@ -356,6 +357,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
                         "database": database_key,
                         "pools": pools,
                         "modal_rows": modal_rows,
+                        "favorites": view_helpers.fetch_favorite_pool(),
                         "total_species": pools[0].get("total_species_count", 0)
                         if pools
                         else 0,
@@ -379,10 +381,13 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
                 for row in payload["modal_rows"]
                 if row.get("detection_id") in visible_ids
             ]
+            favorite_rows = view_helpers.pick_favorite_strip(
+                payload.get("favorites") or []
+            )
             sibling_keys = sorted(
                 {
                     row["original_name"]
-                    for row in selected_rows
+                    for row in (*selected_rows, *favorite_rows)
                     if row.get("original_name")
                     and row["original_name"] not in sibling_rows_cache
                 }
@@ -395,6 +400,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
             best_species_modal_dets = [
                 _build_modal_detection(row) for row in selected_rows
             ]
+            favorite_strip = [_build_modal_detection(row) for row in favorite_rows]
             dashboard_stats["total_species"] = payload["total_species"]
         except Exception:
             logger.exception("Error fetching homepage archive")
@@ -411,7 +417,10 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
 
     # Cached photo pools must not cache the current human answers.
     view_helpers.enrich_modal_review_states(
-        visual_summary + today_visitors_modal_dets + best_species_modal_dets
+        visual_summary
+        + today_visitors_modal_dets
+        + best_species_modal_dets
+        + favorite_strip
     )
 
     # The shared ticker renders on this page too. Reuse this request's computed
@@ -441,6 +450,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         best_species_board=best_species_board,
         best_species_preview=best_species_preview,
         best_species_modal_dets=best_species_modal_dets,
+        favorite_strip=favorite_strip,
     )
 
 

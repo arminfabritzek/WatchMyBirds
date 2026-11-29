@@ -14,6 +14,7 @@ from datetime import datetime
 from flask import Blueprint, Response, jsonify, request, send_file
 
 from logging_config import get_logger
+from web import web_interface
 from web.blueprints.auth import login_required
 from web.services import (
     db_service,
@@ -223,4 +224,5 @@ def bulk_unfavorite() -> Response | tuple[Response, int]:
         ), 400
 
     gallery_service.invalidate_cache()
+    web_interface.invalidate_best_species_cache()
     return jsonify({"status": "success", "removed_favorites": removed})

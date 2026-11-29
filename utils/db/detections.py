@@ -619,6 +619,10 @@ def fetch_species_story_board_candidates(
     long-running stations this made the first byte wait scale with the entire
     database. This query keeps the expensive scan inside SQLite and returns at
     most ``total_limit * frames_per_species`` rows to Python.
+
+    Species a person starred, then species a person confirmed, come first in a
+    random order per call; the most visited follow. Within a species, starred
+    photos come first, then person-confirmed ones.
     """
     total_limit = max(1, int(total_limit or 1))
     frames_per_species = max(1, int(frames_per_species or 1))
@@ -638,7 +642,7 @@ def fetch_species_story_board_candidates(
         SELECT o.object_key, o.detection_id, o.image_filename, o.species_key,
             o.timestamp, o.timestamp AS image_timestamp, o.score, o.is_favorite,
             o.quality_gallery_ok, o.ptz_origin, o.is_gallery_eligible,
-            o.aesthetic_score, o.bbox_quality,
+            o.aesthetic_score, o.bbox_quality, (o.origin = 'human') AS person_checked,
             CAST(strftime('%s', substr(o.timestamp, 1, 4) || '-' ||
                 substr(o.timestamp, 5, 2) || '-' || substr(o.timestamp, 7, 2) || ' ' ||
                 substr(o.timestamp, 10, 2) || ':' || substr(o.timestamp, 12, 2) || ':' ||
@@ -647,7 +651,7 @@ def fetch_species_story_board_candidates(
         WHERE o.admitted {species_filter_sql}
     ),
     ordered_events AS (
-        SELECT species_key, image_timestamp, image_epoch, score, is_favorite,
+        SELECT species_key, image_timestamp, image_epoch, score, is_favorite, person_checked,
             LAG(image_epoch) OVER (
                 PARTITION BY species_key
                 ORDER BY image_epoch ASC, detection_id ASC
@@ -663,7 +667,8 @@ def fetch_species_story_board_candidates(
             END AS visit_count,
             MAX(image_timestamp) AS last_seen_timestamp,
             MAX(COALESCE(score, 0)) AS best_cover_score,
-            MAX(COALESCE(is_favorite, 0)) AS is_favorite_available
+            MAX(COALESCE(is_favorite, 0) != 0) AS is_favorite_available,
+            MAX(person_checked) AS human_confirmed
         FROM ordered_events
         GROUP BY species_key
     ),
@@ -673,6 +678,10 @@ def fetch_species_story_board_candidates(
             COUNT(*) OVER () AS total_species_count,
             ROW_NUMBER() OVER (
                 ORDER BY
+                    is_favorite_available DESC,
+                    human_confirmed DESC,
+                    CASE WHEN is_favorite_available OR human_confirmed
+                        THEN RANDOM() END,
                     visit_count DESC,
                     substr(last_seen_timestamp, 1, 8) DESC,
                     last_seen_timestamp DESC,
@@ -686,7 +695,9 @@ def fetch_species_story_board_candidates(
             e.*,
             ROW_NUMBER() OVER (
                 PARTITION BY e.species_key
-                ORDER BY {cover_order_sql()}, e.detection_id DESC
+                ORDER BY (COALESCE(e.is_favorite, 0) != 0) DESC,
+                    e.person_checked DESC,
+                    {cover_order_sql()}, e.detection_id DESC
             ) AS frame_rank
         FROM eligible e
         JOIN ranked_species rs ON rs.species_key = e.species_key
@@ -699,7 +710,8 @@ def fetch_species_story_board_candidates(
         rs.visit_count,
         rs.last_seen_timestamp,
         rs.best_cover_score,
-        rs.is_favorite_available
+        rs.is_favorite_available,
+        rs.human_confirmed
     FROM ranked_frames rf
     JOIN ranked_species rs ON rs.species_key = rf.species_key
     WHERE rf.frame_rank <= ?
@@ -1558,6 +1570,19 @@ def fetch_favorites_page(
             [*params, *window],
         )
     return hydrate_observations(conn, [dict(row) for row in rows]), total, page
+
+
+def fetch_favorite_sample(conn: sqlite3.Connection, *, limit: int = 48) -> list[dict]:
+    """A random sample of the starred photos the Favorites page lists."""
+    limit = max(1, min(int(limit), 200))
+    # Few photos carry a star; narrowing by id first avoids a full view scan.
+    rows = conn.execute(
+        "SELECT * FROM current_observations WHERE detection_id IN "
+        "(SELECT detection_id FROM detections WHERE is_favorite != 0) "
+        f"AND {_STARRED} ORDER BY RANDOM() LIMIT ?",
+        [limit],
+    )
+    return hydrate_observations(conn, [dict(row) for row in rows])
 
 
 def clear_favorites(conn: sqlite3.Connection, detection_ids: Iterable[int]) -> int:

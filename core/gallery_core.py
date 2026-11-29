@@ -8,6 +8,7 @@ import logging
 import os
 import random
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -516,21 +517,44 @@ def is_ptz_preset(det: dict) -> bool:
 
 
 def pick_cover_for_group(
-    candidates: list[dict], rng: random.Random | None = None
+    candidates: list[dict],
+    rng: random.Random | None = None,
+    key: Callable[[dict], tuple] = cover_sort_key,
 ) -> dict | None:
     """Choose the best photo, randomly breaking equal-quality ties."""
     if not candidates:
         return None
-    best = max(map(cover_sort_key, candidates))
-    pool = [candidate for candidate in candidates if cover_sort_key(candidate) == best]
+    best = max(map(key, candidates))
+    pool = [candidate for candidate in candidates if key(candidate) == best]
     return (rng or random.Random()).choice(pool)
 
 
-def _rank_story_board_candidates(candidates: list[dict]) -> list[dict]:
+def person_checked_photo_key(row: dict) -> tuple:
+    """Shared photo order with person-confirmed photos right after favorites."""
+    favorite, *quality = cover_sort_key(row)
+    return (favorite, int(bool(row.get("person_checked"))), *quality)
+
+
+def _person_checked_lead_pool(ranked: list[dict]) -> list[dict]:
+    """Starred photos, else the sharpest person-confirmed ones."""
+    favorites = [det for det in ranked if is_favorite(det)]
+    if favorites:
+        return favorites
+    checked = [det for det in ranked if det.get("person_checked")]
+    if not checked:
+        return []
+    # The key starts with favorite, person check and sharpness.
+    tier = max(person_checked_photo_key(det)[:3] for det in checked)
+    return [det for det in checked if person_checked_photo_key(det)[:3] == tier]
+
+
+def _rank_story_board_candidates(
+    candidates: list[dict], key: Callable[[dict], tuple] = cover_sort_key
+) -> list[dict]:
     """Sort cover candidates using the shared photo-quality order."""
     return sorted(
         candidates,
-        key=cover_sort_key,
+        key=key,
         reverse=True,
     )
 
@@ -579,8 +603,15 @@ def _choose_story_board_frames(
     candidates: list[dict],
     rng: random.Random | None = None,
     frame_count: int = 4,
+    *,
+    key: Callable[[dict], tuple] = cover_sort_key,
+    rotate_lead: bool = False,
 ) -> tuple[dict | None, list[dict]]:
-    """Pick one primary cover and up to ``frame_count`` rotating frames."""
+    """Pick one primary cover and up to ``frame_count`` rotating frames.
+
+    ``rotate_lead`` draws the primary cover from all starred photos, or else
+    from the sharpest person-confirmed ones.
+    """
     if not candidates:
         return None, []
 
@@ -589,13 +620,17 @@ def _choose_story_board_frames(
 
     ranked = []
     seen_images = set()
-    for det in _rank_story_board_candidates(candidates):
+    for det in _rank_story_board_candidates(candidates, key):
         image_key = _story_board_image_key(det)
         if image_key in seen_images:
             continue
         seen_images.add(image_key)
         ranked.append(det)
-    primary = pick_cover_for_group(ranked, rng=rng)
+    lead_pool = _person_checked_lead_pool(ranked) if rotate_lead else []
+    if lead_pool:
+        primary = rng.choice(lead_pool)
+    else:
+        primary = pick_cover_for_group(ranked, rng=rng, key=key)
 
     frames = [primary]
     remaining = [

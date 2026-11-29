@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import itertools
+import random
+
 from web import view_helpers
 
 
@@ -333,7 +336,7 @@ def test_render_best_species_board_splits_featured_and_grid(monkeypatch):
     monkeypatch.setattr(
         gallery_core,
         "_choose_story_board_frames",
-        lambda candidates, rng, frame_count: (
+        lambda candidates, rng, frame_count, **_options: (
             candidates[0] if candidates else None,
             [],
         ),
@@ -358,3 +361,154 @@ def test_render_best_species_board_splits_featured_and_grid(monkeypatch):
     assert [it["species_key"] for it in board["featured"]] == ["S0", "S1"]
     assert [it["species_key"] for it in board["grid"]] == ["S2", "S3"]
     assert board["featured"][0]["primary_detection"] == {"detection_id": 0}
+
+
+_pool_ids = itertools.count(1)
+
+
+def _pool(species: str, *, starred: bool = False, confirmed: bool = False) -> dict:
+    return {
+        "species_key": species,
+        "visit_count": 1,
+        "last_seen_timestamp": "",
+        "best_cover_score": 0.0,
+        "is_favorite_available": starred,
+        "human_confirmed": confirmed,
+        "candidates": [{"detection_id": next(_pool_ids), "image_filename": species}],
+    }
+
+
+def test_best_species_shows_only_person_checked_species_starred_first():
+    pools = [
+        _pool("Busy_unchecked"),
+        _pool("Confirmed_one", confirmed=True),
+        _pool("Starred_one", starred=True),
+        _pool("Starred_two", starred=True, confirmed=True),
+    ]
+    orders = set()
+    for seed in range(20):
+        board = view_helpers.render_best_species_board(
+            pools, featured_count=2, rng=random.Random(seed)
+        )
+        species = [item["species_key"] for item in board["featured"] + board["grid"]]
+        assert set(species[:2]) == {"Starred_one", "Starred_two"}
+        assert species[2:] == ["Confirmed_one"]
+        orders.add(tuple(species))
+    assert len(orders) == 2
+
+
+def test_best_species_keeps_most_visited_order_without_person_checks():
+    pools = [_pool(f"Species_{i}") for i in range(14)]
+    board = view_helpers.render_best_species_board(pools, rng=random.Random(1))
+    shown = [item["species_key"] for item in board["featured"] + board["grid"]]
+    assert shown == [f"Species_{i}" for i in range(12)]
+
+
+def _photo(
+    det_id: int,
+    *,
+    favorite: bool = False,
+    human: bool = False,
+    blurry: bool = False,
+    score: float,
+):
+    return {
+        "detection_id": det_id,
+        "image_filename": f"{det_id}.jpg",
+        "is_favorite": int(favorite),
+        "person_checked": int(human),
+        "quality_gallery_ok": int(not blurry),
+        "score": score,
+    }
+
+
+def _leads(candidates: list[dict]) -> set[int]:
+    from core.gallery_core import _choose_story_board_frames, person_checked_photo_key
+
+    return {
+        _choose_story_board_frames(
+            candidates,
+            rng=random.Random(seed),
+            key=person_checked_photo_key,
+            rotate_lead=True,
+        )[0]["detection_id"]
+        for seed in range(30)
+    }
+
+
+def test_best_species_lead_photo_rotates_among_starred_photos():
+    candidates = [
+        *(_photo(i, favorite=True, score=i / 10) for i in (1, 2, 3)),
+        *(_photo(i, human=True, score=0.99) for i in (4, 5, 6)),
+    ]
+    assert _leads(candidates) == {1, 2, 3}
+
+
+def test_lead_without_stars_rotates_among_sharp_person_confirmed_photos():
+    candidates = [
+        _photo(1, score=0.99),
+        _photo(2, human=True, blurry=True, score=0.98),
+        *(_photo(i, human=True, score=i / 10) for i in (3, 4, 5)),
+    ]
+    assert _leads(candidates) == {3, 4, 5}
+
+
+def test_blurry_person_confirmed_photos_still_lead_over_automatic_ones():
+    candidates = [
+        _photo(1, score=0.99),
+        *(_photo(i, human=True, blurry=True, score=0.5) for i in (2, 3)),
+    ]
+    assert _leads(candidates) == {2, 3}
+
+
+def test_lead_stays_the_best_photo_without_stars_or_person_checks():
+    assert _leads([_photo(i, score=i / 10) for i in (1, 2, 3)]) == {3}
+
+
+def test_favorite_strip_takes_species_in_turn_and_skips_repeated_images():
+    pool = [
+        {"species_key": "A", "detection_id": i, "image_filename": f"a{i}.jpg"}
+        for i in range(4)
+    ]
+    pool += [
+        {"species_key": "A", "detection_id": 9, "image_filename": "a0.jpg"},
+        {"species_key": "B", "detection_id": 10, "image_filename": "b.jpg"},
+        {"species_key": "C", "detection_id": 11, "image_filename": "c.jpg"},
+    ]
+    for seed in range(10):
+        first = view_helpers.pick_favorite_strip(pool, count=3, rng=random.Random(seed))
+        assert {row["species_key"] for row in first} == {"A", "B", "C"}
+        every = view_helpers.pick_favorite_strip(
+            pool, count=10, rng=random.Random(seed)
+        )
+        assert len({row["image_filename"] for row in every}) == len(every) == 6
+
+
+def test_best_species_board_draws_its_lead_from_every_starred_photo():
+    pool = _pool("Starred_one", starred=True)
+    pool["candidates"] = [
+        *(_photo(i, favorite=True, score=i / 10) for i in (1, 2, 3)),
+        _photo(4, score=0.99),
+    ]
+    leads = {
+        view_helpers.render_best_species_board([pool], rng=random.Random(seed))[
+            "featured"
+        ][0]["primary_detection"]["detection_id"]
+        for seed in range(30)
+    }
+    assert leads == {1, 2, 3}
+
+
+def test_best_species_board_rotates_the_lead_of_a_confirmed_species():
+    pool = _pool("Confirmed_one", confirmed=True)
+    pool["candidates"] = [
+        *(_photo(i, human=True, score=i / 10) for i in (1, 2, 3)),
+        _photo(4, score=0.99),
+    ]
+    leads = {
+        view_helpers.render_best_species_board([pool], rng=random.Random(seed))[
+            "featured"
+        ][0]["primary_detection"]["detection_id"]
+        for seed in range(30)
+    }
+    assert leads == {1, 2, 3}

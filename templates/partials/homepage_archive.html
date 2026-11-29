@@ -1,7 +1,41 @@
 {% set can_moderate = session.get('authenticated') %}
 {% from 'components/homepage_species_board.html' import render_species_board with context %}
 {% from 'components/detection_modal.html' import render_modal %}
+{% from 'partials/tile_toolbox.html' import tile_toolbox with context %}
 <div data-homepage-archive-result data-total-species="{{ dashboard_stats.total_species }}">
+    {% if favorite_strip %}
+    <div class="quiet-preview homepage-favorites">
+        <div class="quiet-preview__head">
+            <h3 class="quiet-preview__title">Favorites</h3>
+            <a class="quiet-preview__all" href="{{ url_for('gallery.favorites') }}">All Favorites</a>
+        </div>
+        <div class="homepage-favorites__grid">
+            {% for det in favorite_strip %}
+            <div class="wm-tile fade-in-item" data-detection-id="{{ det.detection_id }}">
+                <div class="wm-tile__media">
+                    <button type="button" class="wm-tile__button wm-tile__button--fill" data-bs-toggle="modal"
+                        data-bs-target="#modal-stream-fav-{{ det.detection_id }}"
+                        aria-label="Open image: {{ det.common_name }}">
+                        <img class="wm-tile__image" loading="lazy" src="{{ det.display_path }}" alt="{{ det.common_name }}">
+                    </button>
+                </div>
+                {{ tile_toolbox(
+                    detection_id=det.detection_id,
+                    surface='gallery',
+                    is_favorite=det.is_favorite,
+                    can_moderate=can_moderate,
+                    current_species=det.species_key,
+                    details_href='/gallery/' ~ det.gallery_date ~ '?focus=' ~ det.detection_id ~ '#detection-' ~ det.detection_id if det.gallery_date else none
+                ) }}
+                <div class="wm-tile__body">
+                    <span class="wm-tile__name">{{ det.common_name }}</span>
+                    <span class="station-card-meta">{{ det.formatted_date }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
     {% if best_species_board.featured or best_species_board.grid %}
     {{ render_species_board(best_species_board, 'stream-best', title='Best of Species', all_href='/species', all_label='All Species') }}
     {% else %}
@@ -12,6 +46,9 @@
     {% endif %}
 </div>
 <div data-homepage-archive-modals>
+    {% for det in favorite_strip %}
+    {{ render_modal(det, 'stream-fav', show_nav=false) }}
+    {% endfor %}
     {% for det in best_species_modal_dets %}
     {{ render_modal(det, 'stream-best', show_nav=false) }}
     {% endfor %}

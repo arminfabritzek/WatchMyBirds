@@ -33,6 +33,9 @@ from utils.db import (
     fetch_detections_last_24h as _fetch_detections_last_24h,
 )
 from utils.db import (
+    fetch_favorite_sample as _fetch_favorite_sample,
+)
+from utils.db import (
     fetch_gallery_total_species_count as _fetch_gallery_total_species_count,
 )
 from utils.db import (
@@ -146,6 +149,10 @@ def fetch_daily_covers(conn, min_score: float = 0.0) -> list:
 
 def fetch_random_favorites(conn, limit: int = 6) -> list:
     return _fetch_random_favorites(conn, limit=limit)
+
+
+def fetch_favorite_sample(conn, limit: int = 48) -> list[dict]:
+    return _fetch_favorite_sample(conn, limit=limit)
 
 
 def fetch_gallery_total_species_count(conn) -> int:

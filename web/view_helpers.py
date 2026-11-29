@@ -659,6 +659,7 @@ def fetch_best_species_pools(
                 "is_favorite_available": bool(
                     int(det.get("is_favorite_available") or 0)
                 ),
+                "human_confirmed": bool(int(det.get("human_confirmed") or 0)),
                 "candidates": [],
             }
             ordered_species.append(species_key)
@@ -679,15 +680,35 @@ def render_best_species_board(
     total_limit: int = 12,
     featured_count: int = 3,
     frame_count: int = 4,
+    rng: random.Random | None = None,
 ) -> dict[str, list[dict]]:
-    from core.gallery_core import _choose_story_board_frames
+    """Show species a person starred or confirmed, in a new order per response.
 
-    rng = random.Random()
+    A person's star or species answer rules out a misidentified species without
+    any station-specific threshold. Stations without such answers keep the
+    most visited species first.
+    """
+    from core.gallery_core import _choose_story_board_frames, person_checked_photo_key
+
+    rng = rng or random.Random()
+    starred = [pool for pool in species_pools if pool.get("is_favorite_available")]
+    confirmed = [
+        pool
+        for pool in species_pools
+        if pool.get("human_confirmed") and not pool.get("is_favorite_available")
+    ]
+    rng.shuffle(starred)
+    rng.shuffle(confirmed)
+    chosen = (starred + confirmed) or species_pools
     board_items: list[dict] = []
-    for pool in species_pools:
+    for pool in chosen[:total_limit]:
         candidates = pool.get("candidates") or []
         primary, frames = _choose_story_board_frames(
-            candidates, rng=rng, frame_count=frame_count
+            candidates,
+            rng=rng,
+            frame_count=frame_count,
+            key=person_checked_photo_key,
+            rotate_lead=True,
         )
         board_items.append(
             {
@@ -705,6 +726,35 @@ def render_best_species_board(
         "featured": board_items[:featured_count],
         "grid": board_items[featured_count:total_limit],
     }
+
+
+def fetch_favorite_pool(limit: int = 48) -> list[dict]:
+    with db_service.closing_connection() as conn:
+        return db_service.fetch_favorite_sample(conn, limit=limit)
+
+
+def pick_favorite_strip(
+    pool: list[dict], *, count: int = 6, rng: random.Random | None = None
+) -> list[dict]:
+    """Up to ``count`` distinct starred images, taking species in turn."""
+    rng = rng or random.Random()
+    by_species: dict[str, list[dict]] = {}
+    for row in pool:
+        by_species.setdefault(get_species_key(row), []).append(row)
+    queues = [rng.sample(rows, len(rows)) for rows in by_species.values()]
+    rng.shuffle(queues)
+    picked: list[dict] = []
+    seen_images: set[str] = set()
+    while len(picked) < count and (queues := [queue for queue in queues if queue]):
+        for queue in queues:
+            if len(picked) >= count:
+                break
+            row = queue.pop()
+            image = str(row.get("image_filename") or row.get("object_key"))
+            if image not in seen_images:
+                seen_images.add(image)
+                picked.append(row)
+    return picked
 
 
 def build_station_views(rows: list[dict]) -> list[dict]:

@@ -77,6 +77,10 @@ def fetch_random_favorites(conn, limit: int = 6) -> list:
     return db_core.fetch_random_favorites(conn, limit=limit)
 
 
+def fetch_favorite_sample(conn, limit: int = 48) -> list[dict]:
+    return db_core.fetch_favorite_sample(conn, limit=limit)
+
+
 def fetch_gallery_total_species_count(conn) -> int:
     return db_core.fetch_gallery_total_species_count(conn)
 

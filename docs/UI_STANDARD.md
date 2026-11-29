@@ -104,6 +104,9 @@ aesthetic score, detection score, box quality, then recency. Exact ties retain
 the selector's existing random or stable choice. Species-page and Gallery-day
 covers may opt into `rotate_favorites`: a random favorite wins before the
 remaining quality criteria, while unstarred photos retain the shared order.
+Best of Species ranks person-confirmed photos right after favorites and draws
+each lead at random among the species' favorites, or else among its sharpest
+person-confirmed photos.
 Reports keep the default order. Standard Gallery applies no
 second score floor. Human answers bypass automatic thresholds. Refutations affect
 their own object; historical hints do not blacklist a species or reopen Review.
@@ -228,6 +231,15 @@ is shared by concurrent requests; current human answers are refreshed for every
 response. Only dialogs for displayed covers/frames are sent. Archive content
 sits outside the periodically refreshed today's-visitors section so that refresh
 does not remove it or close an open archive viewer.
+
+Best of Species shows species a person starred, then species a person confirmed
+or corrected in Review, in a new random order on every response; a station
+without such species shows the most visited ones with their best photo. Each
+lead photo is drawn anew from the species' starred photos, or else from its
+sharpest person-confirmed ones. Above it, a Favorites row
+shows six random starred photos, taking the species in turn, and links to
+`All Favorites`. The row loads with the archive and is hidden while nothing is
+starred. Changing a star clears the archive cache.
 
 Today's Visitors and Best of Species use the same fixed four-image budget,
 rendered as two equal columns and two rows without an image-count control.
@@ -1411,7 +1423,8 @@ and species answers continue through their normal controls.
     optionally grouped by displayed species name. It is a photo listing, not a
     cover pick. Starring and the ZIP download need a sign-in and reuse the tile
     toolbox and Batch Edit (`partials/inline_edit.html`); the page adds no
-    download or star route of its own. Only here, Batch Edit also offers
+    download or star route of its own. The homepage Favorites row samples the
+    same photos. Only here, Batch Edit also offers
     `Remove Selected from Favorites`. It asks first and names the consequence:
     photos without a star lose their protection from automatic deletion. A
     species that lost its last star falls back to all favorites instead of an

@@ -157,3 +157,22 @@ def test_a_selection_that_is_no_list_of_photo_numbers_is_refused(
         "message": "Choose between 1 and 1000 photos",
     }
     assert starred() == before
+
+
+@pytest.mark.parametrize(
+    ("route", "payload_key"),
+    [(ROUTE, "detection_ids"), ("/api/detections/favorite", "detection_id")],
+)
+def test_the_home_page_favorites_drop_an_unstarred_photo_at_once(
+    album: dict[str, int], owner: FlaskClient, route: str, payload_key: str
+) -> None:
+    from web import web_interface
+
+    web_interface.invalidate_best_species_cache()
+    marker = f'data-bs-target="#modal-stream-fav-{album["magpie"]}"'
+    assert marker in owner.get("/homepage/archive").get_data(as_text=True)
+
+    ids = [album["magpie"]] if payload_key == "detection_ids" else album["magpie"]
+    assert send(owner, {payload_key: ids}, route=route).status_code == 200
+
+    assert marker not in owner.get("/homepage/archive").get_data(as_text=True)
