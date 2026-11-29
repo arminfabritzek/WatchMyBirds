@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Added
+
+- The homepage shows a **Favorites** row of starred photos above
+  **Best of Species**.
+
+### Changed
+
+- **Best of Species** puts species and photos that a person starred or
+  confirmed first and changes the leading species between visits. Without stars
+  or confirmations, the most visited species lead.
+- **Best of Species** and the status bar no longer search the whole archive
+  when a page opens, so the homepage stays fast on large stations. A job under
+  **Settings → Nightly Jobs → Best of Species** prepares the board once per
+  night. A new star counts at once; a first confirmation and new visit counts
+  show after the next night. The status bar recounts today's figures in the
+  background at most every five minutes.
+
+### Fixed
+
+- **Today's Visitors** tiles open their photo again after the homepage
+  refreshes in the background.
+- Photo buttons fit into narrow tiles on phones, the photo action menu stays
+  readable in dark mode, homepage section links are easier to tap, and screen
+  readers can jump between the sections of the Live page by heading.
+
 ## 0.5.13 - 2026-11-15
 
 ### Added
