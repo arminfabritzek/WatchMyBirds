@@ -4,25 +4,19 @@
 
 ## 0.5.16 - 2026-11-29
 
-### Changes
+### Changed
 
-- chore(ci)(deps): bump actions/upload-artifact from 7.0.1 to 7.0.2 (#171) (962db43)
-- chore(ci)(deps): bump docker/login-action from 4.6.0 to 4.7.0 (#168) (93582de)
-- chore(ci)(deps): bump actions/setup-python from 7.0.0 to 7.1.0 (#165) (fb8d061)
-- chore(deps)(deps-dev): bump wrangler in /infra/telemetry-worker (#177) (8f07b8d)
-- chore(deps)(deps): bump fiftyone from 1.19.0 to 1.22.1 (#164) (fa3a0ce)
-- chore(deps)(deps): update diffusers requirement (#156) (1c1f8c8)
-- chore(deps)(deps): update transformers requirement (#166) (3a6d07c)
-- ci(deps): group codeql-action updates and skip torch pins (0b3c679)
-- build(docker): prefer published wheels over source builds (d3e7816)
-- ci(release): reuse the existing tag when a release run is re-run (25413ff)
-- chore(ci)(deps): bump docker/login-action from 4.7.0 to 4.8.0 (#180) (ac08bd7)
-- chore(deps)(deps-dev): bump wrangler in /infra/telemetry-worker (#178) (abdb884)
-- chore(deps)(deps): update accelerate requirement (#181) (0e319f2)
-- chore(deps)(deps): bump certifi from 2026.10.23 to 2026.11.20 (#182) (66bc974)
-- ci(release): start re-run notes at the previous release tag (8dbc05e)
-- chore(deps)(deps): bump numpy from 2.5.4 to 2.5.5 (#179) (8a02159)
-- chore(deps)(deps): bump ai-edge-litert from 2.3.0 to 2.4.1 (#183) (4ca0a51)
+- Runtime dependencies are updated: numpy, the LiteRT runtime that runs the
+  species classifier, and the certificate bundle. A before/after check on
+  stored photos gave identical detection and species results.
+- Development tools and CI actions receive maintenance updates.
+
+### Fixed
+
+- Docker image builds prefer ready-built packages, so a dependency release
+  whose packages are still uploading no longer breaks the build.
+- Re-running a failed release finishes the same version and keeps its release
+  notes instead of starting a new version number.
 
 ## 0.5.15 - 2026-11-29
 
