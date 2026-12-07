@@ -16,5 +16,5 @@ torchvision==0.29.1; sys_platform == "darwin"
 open_clip_torch==3.3.0
 
 # Pin security fixes required by torch and the model cache.
-filelock==4.2.4
+filelock==4.3.0
 setuptools==84.2.1
