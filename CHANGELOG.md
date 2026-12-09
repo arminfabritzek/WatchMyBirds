@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.17 - 2026-12-09
+
 ### Changed
 
 - Releases are no longer tested on Raspberry Pi hardware. They are tested in
