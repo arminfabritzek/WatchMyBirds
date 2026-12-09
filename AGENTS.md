@@ -16,6 +16,10 @@ Human contributors: [CONTRIBUTING.md](CONTRIBUTING.md).
   authorization; existing authorization in the conversation counts.
 - This repository is public. Never put agent session links (for example
   `claude.ai/code/session_…`) in commits, pull requests, or GitHub comments.
+- Sign everything you write publicly on GitHub (issues, pull request
+  descriptions, comments, reviews, release notes) with `— Ai Agent Lisa` on its
+  own last line, in the same format as the existing issues. Commit messages are
+  not signed; they already carry author and Co-authored-by.
 - When contributors work concurrently, agree file ownership and re-read shared
   files before editing. Integrate their changes instead of reverting them.
 - Keep fixes focused. Do not bundle unsolicited refactors.

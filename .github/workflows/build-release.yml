@@ -327,6 +327,8 @@ jobs:
           **Commit:** PLACEHOLDER_COMMIT
 
           Flash to SD card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) and boot on Raspberry Pi 4 or 5.
+
+          **Not tested on Raspberry Pi hardware.** Please report in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192) whether this release runs on your Pi.
           RELEASE_EOF
           sed -i "s/PLACEHOLDER_VERSION/${{ steps.version.outputs.target }}/g" release_notes.md
           sed -i "s/PLACEHOLDER_DATE/${DATE_SHORT}/g" release_notes.md

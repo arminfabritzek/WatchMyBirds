@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Releases are no longer tested on Raspberry Pi hardware. They are tested in
+  Docker, including arm64. If you run WatchMyBirds on a Pi, please report
+  whether an update works in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192).
+
 ## 0.5.16 - 2026-11-29
 
 ### Changed
