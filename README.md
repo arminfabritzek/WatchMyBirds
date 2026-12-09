@@ -39,6 +39,12 @@ watch the species list grow. You review the suggestions in your browser and
 correct what is wrong. No cloud account, no subscription: detection,
 identification and all your pictures stay on your own hardware.
 
+**Raspberry Pi testers wanted.** From the next release after 0.5.16 on, I no
+longer have a Raspberry Pi to test releases on. Releases are tested in Docker,
+including arm64, but not on real Pi hardware. If you run WatchMyBirds on a Pi,
+please tell me in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192) whether an update worked for you. If you want to
+donate a Pi 5 for testing, please get in touch.
+
 ## Features
 
 <table>
@@ -104,7 +110,7 @@ identification and all your pictures stay on your own hardware.
 
 | | Item | Notes |
 |---|---|---|
-| 🍓 | **Raspberry Pi 5** | Tested with 8 GB; 4 GB should work. A Pi 4 works for quiet feeders but is much slower (see [Performance](#performance)). |
+| 🍓 | **Raspberry Pi 5** | Tested with 8 GB up to v0.5.16; later releases are not tested on Pi hardware. 4 GB should work. A Pi 4 works for quiet feeders but is much slower (see [Performance](#performance)). |
 | 🔌 | **Official 27 W USB-C power supply** | The Pi 5 needs 5 V / 5 A to run stably under load. |
 | 💾 | **microSD card** | A fast (A2) card. The larger it is, the more photos the station keeps. |
 | ❄️ | **Active cooler** | Recommended, because detection keeps the CPU busy. |
@@ -218,7 +224,8 @@ two seconds. A Pi 4 needs about ten, which is still enough for a quiet feeder.
 <details>
 <summary>Notes on these numbers</summary>
 
-- Historical measurements with a 2560 x 1920 RTSP stream, taken before the
+- Historical measurements on Pi hardware in versions up to v0.5.16, with a
+  2560 x 1920 RTSP stream, taken before the
   current inference thread budgets; they are not benchmarks of the current
   defaults. Times vary with model, thread settings, resolution, scene and the
   number of birds.

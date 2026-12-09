@@ -40,6 +40,13 @@ Vorschläge prüfst du im Browser und korrigierst, was nicht stimmt. Kein
 Cloud-Konto, kein Abo: Erkennung, Bestimmung und alle deine Bilder bleiben auf
 deiner eigenen Hardware.
 
+**Raspberry-Pi-Tester gesucht.** Ab dem nächsten Release nach 0.5.16 habe ich
+keinen Raspberry Pi mehr, um Releases zu testen. Releases werden in Docker
+getestet, auch für arm64, aber nicht auf echter Pi-Hardware. Wenn du
+WatchMyBirds auf einem Pi betreibst, schreib bitte in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192), ob ein
+Update bei dir funktioniert hat. Wenn du einen Pi 5 zum Testen spenden
+möchtest, melde dich bitte.
+
 > **Hinweis:** Die verlinkte Detail-Dokumentation (Konfiguration, Streaming,
 > Raspberry-Pi-Anleitung usw.) ist auf Englisch. Die Weboberfläche zeigt
 > Artnamen in deiner Sprache an.
@@ -109,7 +116,7 @@ deiner eigenen Hardware.
 
 | | Komponente | Hinweise |
 |---|---|---|
-| 🍓 | **Raspberry Pi 5** | Getestet mit 8 GB; 4 GB sollten reichen. Ein Pi 4 genügt für ruhige Futterstellen, ist aber deutlich langsamer (siehe [Leistung](#leistung)). |
+| 🍓 | **Raspberry Pi 5** | Getestet mit 8 GB bis v0.5.16; spätere Releases werden nicht auf Pi-Hardware getestet. 4 GB sollten reichen. Ein Pi 4 genügt für ruhige Futterstellen, ist aber deutlich langsamer (siehe [Leistung](#leistung)). |
 | 🔌 | **Offizielles 27-W-USB-C-Netzteil** | Der Pi 5 braucht 5 V / 5 A, um unter Last stabil zu laufen. |
 | 💾 | **microSD-Karte** | Eine schnelle Karte (A2). Je größer sie ist, desto mehr Fotos behält die Station. |
 | ❄️ | **Aktivkühler** | Empfohlen, weil die Erkennung die CPU dauerhaft auslastet. |
@@ -230,7 +237,8 @@ Futterstelle immer noch reicht.
 <details>
 <summary>Hinweise zu diesen Zahlen</summary>
 
-- Historische Messungen mit einem RTSP-Stream in 2560 x 1920, aufgenommen vor
+- Historische Messungen auf Pi-Hardware in Versionen bis v0.5.16, mit einem
+  RTSP-Stream in 2560 x 1920, aufgenommen vor
   den aktuellen Thread-Budgets für die Inferenz; sie sind keine Benchmarks der
   aktuellen Standardeinstellungen. Die Zeiten hängen von Modell,
   Thread-Einstellungen, Auflösung, Szene und Anzahl der Vögel ab.
