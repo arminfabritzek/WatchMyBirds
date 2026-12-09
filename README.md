@@ -20,6 +20,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green" alt="License: Apache 2.0"></a>
 </p>
 
+> [!CAUTION]
+> **The Raspberry Pi image is not tested on Pi hardware after v0.5.16.**
+> I no longer have a Raspberry Pi. New releases are tested in Docker only (including arm64). If you run WatchMyBirds on a Pi, please report in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192) whether an update worked. If you can donate a Pi 5 for testing, please get in touch.
+
 <p align="center">
   <img src="assets/images/watchmybirds_best_of.gif" alt="Best of Species gallery: twelve garden birds, each with its best automatically chosen photo" width="85%">
 </p>
@@ -38,12 +42,6 @@ self-contained bird-watching station. Flash the image, connect the camera, and
 watch the species list grow. You review the suggestions in your browser and
 correct what is wrong. No cloud account, no subscription: detection,
 identification and all your pictures stay on your own hardware.
-
-**Raspberry Pi testers wanted.** From the next release after 0.5.16 on, I no
-longer have a Raspberry Pi to test releases on. Releases are tested in Docker,
-including arm64, but not on real Pi hardware. If you run WatchMyBirds on a Pi,
-please tell me in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192) whether an update worked for you. If you want to
-donate a Pi 5 for testing, please get in touch.
 
 ## Features
 
@@ -122,6 +120,9 @@ Already have a server or NAS? Skip the Pi and use [Docker](#docker).
 Whether a camera works depends on its model, firmware and stream settings.
 
 ### 🍓 Raspberry Pi: the standalone station
+
+> [!CAUTION]
+> Not tested on Raspberry Pi hardware after v0.5.16. Please report problems or success in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192).
 
 1. Download the image from the
    [latest release](https://github.com/arminfabritzek/WatchMyBirds/releases/latest)

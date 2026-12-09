@@ -20,6 +20,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-green" alt="Lizenz: Apache 2.0"></a>
 </p>
 
+> [!CAUTION]
+> **Das Raspberry-Pi-Image wird nach v0.5.16 nicht mehr auf Pi-Hardware getestet.**
+> Ich habe keinen Raspberry Pi mehr. Neue Releases werden nur noch in Docker getestet (auch für arm64). Wenn du WatchMyBirds auf einem Pi betreibst, schreib bitte in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192), ob ein Update funktioniert hat. Wenn du einen Pi 5 zum Testen spenden kannst, melde dich bitte.
+
 <p align="center">
   <img src="assets/images/watchmybirds_best_of.gif" alt="Galerie „Best of Species“: zwölf Gartenvögel, jeweils mit ihrem automatisch ausgewählten besten Foto" width="85%">
 </p>
@@ -39,13 +43,6 @@ aufspielen, Kamera anschließen und zusehen, wie die Artenliste wächst. Die
 Vorschläge prüfst du im Browser und korrigierst, was nicht stimmt. Kein
 Cloud-Konto, kein Abo: Erkennung, Bestimmung und alle deine Bilder bleiben auf
 deiner eigenen Hardware.
-
-**Raspberry-Pi-Tester gesucht.** Ab dem nächsten Release nach 0.5.16 habe ich
-keinen Raspberry Pi mehr, um Releases zu testen. Releases werden in Docker
-getestet, auch für arm64, aber nicht auf echter Pi-Hardware. Wenn du
-WatchMyBirds auf einem Pi betreibst, schreib bitte in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192), ob ein
-Update bei dir funktioniert hat. Wenn du einen Pi 5 zum Testen spenden
-möchtest, melde dich bitte.
 
 > **Hinweis:** Die verlinkte Detail-Dokumentation (Konfiguration, Streaming,
 > Raspberry-Pi-Anleitung usw.) ist auf Englisch. Die Weboberfläche zeigt
@@ -129,6 +126,9 @@ Du hast schon einen Server oder ein NAS? Dann lass den Pi weg und nimm
 Stream-Einstellungen ab.
 
 ### 🍓 Raspberry Pi: die eigenständige Station
+
+> [!CAUTION]
+> Nach v0.5.16 nicht mehr auf Raspberry-Pi-Hardware getestet. Bitte melde Probleme oder Erfolge in [#192](https://github.com/arminfabritzek/WatchMyBirds/issues/192).
 
 1. Lade das Image aus dem
    [neuesten Release](https://github.com/arminfabritzek/WatchMyBirds/releases/latest)
