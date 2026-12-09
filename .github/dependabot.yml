@@ -67,6 +67,13 @@ updates:
     open-pull-requests-limit: 2
     labels:
       - "dependencies"
+    ignore:
+      # A new Python minor needs wheels for torch, ai-edge-litert and opencv
+      # first; bump it by hand. Patch and digest updates stay on.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     commit-message:
       prefix: "chore(docker)"
       include: "scope"
