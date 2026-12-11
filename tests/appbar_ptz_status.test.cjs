@@ -11,11 +11,13 @@ assert.ok(first >= 0 && last > first);
 const source = template.slice(first, last);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({hidden = false, authenticated = true, streamOwnsStatus = false} = {}) {
+function setup({hidden = false, authenticated = true, streamOwnsStatus = false,
+    autoPtz = {camera_id: 0, configured_enabled: false}} = {}) {
     const calls = [];
     const intervals = [];
     const events = {};
-    const button = {dataset: {}, setAttribute() {}};
+    const value = {textContent: ''};
+    const button = {dataset: {}, setAttribute() {}, querySelector: () => value};
     const document = {hidden, getElementById: () => button,
         addEventListener(name, callback) { events[name] = callback; }};
     const window = {__streamPageOwnsAutoCam: streamOwnsStatus};
@@ -27,11 +29,11 @@ function setup({hidden = false, authenticated = true, streamOwnsStatus = false} 
         fetch(url) {
             calls.push(url);
             return Promise.resolve({ok: true, json: async () => ({
-                status: 'success', auto_ptz: {camera_id: 0, configured_enabled: false},
+                status: 'success', auto_ptz: autoPtz,
             })});
         },
     });
-    return {calls, intervals, document, events};
+    return {calls, intervals, document, events, button, value};
 }
 
 test('the read-only status mirror skips hidden tabs and refreshes on return', async () => {
@@ -64,3 +66,18 @@ for (const options of [{authenticated: false}, {streamOwnsStatus: true}]) {
         assert.equal(state.intervals.length, 0);
     });
 }
+
+test('the read-only mirror shows the countdown only while returning home', async () => {
+    const returning = setup({autoPtz: {
+        camera_id: 0, configured_enabled: true, seconds_until_return: 11.2,
+    }});
+    await tick();
+    assert.equal(returning.button.dataset.enabled, 'true');
+    assert.equal(returning.button.dataset.returning, 'true');
+    assert.equal(returning.value.textContent, '12 s');
+
+    const off = setup();
+    await tick();
+    assert.equal(off.button.dataset.enabled, 'false');
+    assert.equal(off.value.textContent, '');
+});

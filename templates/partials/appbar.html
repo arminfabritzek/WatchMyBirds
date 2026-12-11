@@ -139,8 +139,9 @@
                     aria-label="Toggle auto-PTZ return"
                     title="Toggle auto-PTZ return"
                     disabled>
-                <span class="status-bar__auto-cam-dot" aria-hidden="true"></span>
+                <span class="status-bar__auto-cam-switch" aria-hidden="true"></span>
                 <span class="status-bar__auto-cam-label">Auto Cam</span>
+                <span class="status-bar__auto-cam-value" aria-hidden="true"></span>
             </button>
             {# Telegram report send — only on the stream page (the
                startTelegramReportJob() function is defined there). Stream
@@ -303,10 +304,16 @@
         margin-top: 0;
     }
 
-    /* Auto-Cam toggle in the sysinfo cluster. Inherits the existing
-       status-bar pill look but adds dot + label + value triplets so the
-       visual hierarchy matches the old streamPtzStatus pill. */
+    /* Auto-Cam toggle in the sysinfo cluster: a pill holding a small
+       switch, so on/off reads without knowing the app. Off = grey track,
+       knob left; on = red track, knob right; returning home = amber with
+       the countdown. The red is local to this control: the palette's
+       muted danger tone is too close to the grey off state. */
     .status-bar__auto-cam {
+        --auto-cam-on: #c8423a;
+        --auto-cam-returning: var(--color-warning);
+        --auto-cam-fg: var(--color-text);
+        --auto-cam-muted: var(--color-text-muted);
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -315,14 +322,27 @@
         padding: 2px 9px;
         border: 1px solid var(--color-border);
         border-radius: 999px;
-        background: transparent;
-        color: var(--color-text-muted);
+        /* Opaque, so the LED rail's decorative streaks don't cross the label. */
+        background: var(--color-bg);
+        color: var(--auto-cam-muted);
         font: inherit;
         font-size: 0.78rem;
         line-height: 1.5;
         white-space: nowrap;
         cursor: pointer;
         transition: background-color 120ms, border-color 120ms, opacity 120ms;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) .status-bar__auto-cam {
+            --auto-cam-on: #ff6b5e;
+            --auto-cam-fg: #e8ebec;
+            --auto-cam-muted: #a0a7a8;
+        }
+    }
+    :root[data-theme="dark"] .status-bar__auto-cam {
+        --auto-cam-on: #ff6b5e;
+        --auto-cam-fg: #e8ebec;
+        --auto-cam-muted: #a0a7a8;
     }
     .status-bar__auto-cam:disabled {
         cursor: not-allowed;
@@ -336,38 +356,63 @@
         cursor: not-allowed;
         opacity: 0.78;
     }
-    .status-bar__auto-cam-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
+    .status-bar__auto-cam-switch {
+        position: relative;
+        flex: none;
+        width: 24px;
+        height: 14px;
+        border-radius: 7px;
         background: var(--color-accent);
+        transition: background-color 160ms;
     }
+    .status-bar__auto-cam-switch::after {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--color-surface);
+        content: "";
+        transition: transform 160ms;
+    }
+    /* The status rail pins light-theme ink (#2b3033) in every theme, but its
+       background follows the page, so dark mode needs its own label colors. */
+    /* The on border is 2px; padding shrinks by 1px so the pill keeps its size. */
     .status-bar__auto-cam[data-enabled="true"] {
-        border-color: var(--color-primary);
-        border-width: 2px;
-        background: transparent;
-        color: var(--color-text);
+        padding: 1px 8px;
+        border: 2px solid var(--auto-cam-on);
+        --auto-cam-tint: color-mix(in srgb, var(--auto-cam-on) 12%, transparent);
+        background: linear-gradient(var(--auto-cam-tint), var(--auto-cam-tint)), var(--color-bg);
+        color: var(--auto-cam-fg);
     }
-    .status-bar__auto-cam[data-enabled="true"] .status-bar__auto-cam-dot {
-        background: var(--color-primary);
+    .status-bar__auto-cam[data-enabled="true"] .status-bar__auto-cam-switch {
+        background: var(--auto-cam-on);
+    }
+    .status-bar__auto-cam[data-enabled="true"] .status-bar__auto-cam-switch::after {
+        transform: translateX(10px);
     }
     .status-bar__auto-cam[data-enabled="true"][data-returning="true"] {
-        border-color: var(--color-primary);
-        border-width: 2px;
-        background: transparent;
-        color: var(--color-text);
-        animation: appbar-auto-cam-pulse 1s infinite ease-in-out;
+        border-color: var(--auto-cam-returning);
+        --auto-cam-tint: color-mix(in srgb, var(--auto-cam-returning) 16%, transparent);
     }
-    .status-bar__auto-cam[data-enabled="true"][data-returning="true"] .status-bar__auto-cam-dot {
-        background: var(--color-primary);
-        animation: appbar-auto-cam-pulse 1s infinite ease-in-out;
+    .status-bar__auto-cam[data-enabled="true"][data-returning="true"] .status-bar__auto-cam-switch {
+        background: var(--auto-cam-returning);
     }
-    @keyframes appbar-auto-cam-pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.45; }
+    @media (prefers-reduced-motion: reduce) {
+        .status-bar__auto-cam-switch,
+        .status-bar__auto-cam-switch::after {
+            transition: none;
+        }
     }
     .status-bar__auto-cam-label {
         font-weight: 500;
+    }
+    .status-bar__auto-cam-value {
+        font-variant-numeric: tabular-nums;
+    }
+    .status-bar__auto-cam-value:empty {
+        display: none;
     }
 
     @media (max-width: 1100px) {
@@ -414,7 +459,8 @@
             height: 82px !important;
             top: -31px !important;
         }
-        .status-bar__auto-cam-label {
+        .status-bar__auto-cam-label,
+        .status-bar__auto-cam-value {
             display: none;
         }
         .app-bar__status-toggle-label {
@@ -588,6 +634,8 @@
             // Paint the button — same data-* attributes as on Live, but
             // disabled stays true so the click can't fire.
             btn.disabled = true;
+            const valueEl = btn.querySelector('.status-bar__auto-cam-value');
+            if (valueEl) valueEl.textContent = '';
             if (!cameraAvailable) {
                 btn.dataset.enabled = 'false';
                 btn.dataset.returning = 'false';
@@ -612,11 +660,13 @@
                 btn.dataset.returning = 'true';
                 btn.title = 'Auto Cam: home in ' + Math.ceil(secsLeft)
                     + 's (switch on Live page)';
+                if (valueEl) valueEl.textContent = Math.ceil(secsLeft) + ' s';
                 if (!_countdownTimer) {
                     _countdownTimer = window.setInterval(function () {
                         if (_lastReturnDeadline <= 0
                             || performance.now() >= _lastReturnDeadline) {
                             _lastReturnDeadline = 0;
+                            if (valueEl) valueEl.textContent = '';
                             window.clearInterval(_countdownTimer);
                             _countdownTimer = null;
                             return;
@@ -625,6 +675,10 @@
                             (_lastReturnDeadline - performance.now()) / 1000));
                         btn.title = 'Auto Cam: home in ' + s
                             + 's (switch on Live page)';
+                        // A later poll may have turned Auto Cam off meanwhile.
+                        if (valueEl && btn.dataset.returning === 'true') {
+                            valueEl.textContent = s + ' s';
+                        }
                     }, 500);
                 }
             } else {

@@ -770,13 +770,14 @@
                 }
                 // 2. Paint the appbar toggle button — same five states
                 //    the old pill rendered (no-cam / off / on / arriving
-                //    / home-Ns), with the same green/orange palette.
-                // Auto-Cam is now state-by-color only: grey = off / no cam,
-                // green = on, yellow-pulse = on + returning. No text value
-                // span anymore — the dot + label + color carry the state,
-                // and the title attribute keeps the verbose status for hover.
+                //    / home-Ns).
+                // Auto-Cam shows its state as a switch: grey = off / no cam,
+                // red = on, amber + countdown = on and returning home. The
+                // title attribute keeps the verbose status for hover.
                 const btn = document.getElementById('appbarAutoCamToggle');
                 if (!btn) return;
+                const valueEl = btn.querySelector('.status-bar__auto-cam-value');
+                if (valueEl) valueEl.textContent = '';
                 if (!cameraAvailable) {
                     btn.disabled = true;
                     btn.dataset.enabled = 'false';
@@ -801,6 +802,7 @@
                 if (secs !== null && secs > 0) {
                     btn.dataset.returning = 'true';
                     btn.title = 'Auto Cam: home in ' + secs + 's';
+                    if (valueEl) valueEl.textContent = secs + ' s';
                 } else {
                     btn.dataset.returning = 'false';
                     btn.title = 'Auto Cam: on';

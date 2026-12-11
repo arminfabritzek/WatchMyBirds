@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- The **Auto Cam** button in the status bar is a switch, so you can see at a
+  glance whether it is off, on, or returning the camera home (with a
+  countdown). Its label is also readable in dark mode now.
+
 ## 0.5.17 - 2026-12-09
 
 ### Changed
