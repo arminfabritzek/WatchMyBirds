@@ -22,6 +22,10 @@
 - The **Auto Cam** button in the status bar is a switch, so you can see at a
   glance whether it is off, on, or returning the camera home (with a
   countdown). Its label is also readable in dark mode now.
+- Runtime dependencies are updated: ONNX Runtime, which runs bird detection,
+  the open_clip library behind aesthetic tagging, and response compression.
+  The bundled ONNX models give identical outputs before and after the update.
+- Development tools and CI actions receive maintenance updates.
 
 ### Fixed
 
