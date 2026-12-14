@@ -589,17 +589,31 @@ def favorites_route() -> Response | str:
     )
 
 
-def gallery_route():
-
-    page = request.args.get("page", 1, type=int)
-    days, total_days, page = gallery_service.get_gallery_days(page=page)
+def gallery_route() -> Response | str:
+    month = request.args.get("month")
+    target = request.args.get("date")
+    page = request.args.get("page", type=int)
+    for value, pattern, fmt in (
+        (month, r"[0-9]{4}-[0-9]{2}", "%Y-%m"),
+        (target, r"[0-9]{4}-[0-9]{2}-[0-9]{2}", "%Y-%m-%d"),
+    ):
+        if value is not None:
+            if not re.fullmatch(pattern, value):
+                abort(400)
+            try:
+                datetime.strptime(value, fmt)
+            except ValueError:
+                abort(400)
+    if "page" in request.args and page is None:
+        abort(400)
+    result = gallery_service.get_gallery_month(month=month, target=target, page=page)
+    if "redirect" in result:
+        day = result["redirect"]
+        if not day:
+            return redirect(url_for("gallery.gallery"))
+        return redirect(url_for("gallery.gallery", month=day[:7], _anchor=f"day-{day}"))
     return render_template(
-        "gallery.html",
-        current_path="/gallery",
-        days=days,
-        image_width=IMAGE_WIDTH,
-        page=page,
-        total_pages=math.ceil(total_days / 30) or 1,
+        "gallery.html", current_path="/gallery", image_width=IMAGE_WIDTH, **result
     )
 
 

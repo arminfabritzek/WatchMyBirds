@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from utils.cover_selection import cover_order_sql
-from utils.db.browse import browse_source
+from utils.db.browse import DAY, browse_source
 from utils.db.observations import (
     fact_sql,
     identity_sql,
@@ -993,6 +993,10 @@ def fetch_daily_covers(
     """
     selection = {"start": start_date or "", "end": end_date or ""}
     where, params = selection_sql(selection)
+    source = browse_source(conn)
+    if source == "browse_rows" and start_date and end_date:
+        where = f"{DAY} BETWEEN ? AND ?"
+        params = [start_date.replace("-", ""), end_date.replace("-", "")]
     rows = [
         dict(row)
         for row in conn.execute(
@@ -1002,12 +1006,12 @@ def fetch_daily_covers(
                 COUNT(*) OVER (PARTITION BY substr(REPLACE(timestamp, '-', ''), 1, 8)) AS image_count,
                 SUM(answered) OVER (PARTITION BY substr(REPLACE(timestamp, '-', ''), 1, 8)) AS reviewed_count,
                 SUM(EXISTS (SELECT 1 FROM current_human_label_facts f
-                    WHERE f.detection_id = current_observations.detection_id AND f.scope = 'object'
+                    WHERE f.detection_id = obs.detection_id AND f.scope = 'object'
                         AND f.fact_type = 'bbox_quality' AND f.answer_value IN ('suitable', 'unsuitable')))
                     OVER (PARTITION BY substr(REPLACE(timestamp, '-', ''), 1, 8)) AS boxes_reviewed_count,
                 ROW_NUMBER() OVER (PARTITION BY substr(REPLACE(timestamp, '-', ''), 1, 8)
                     ORDER BY {cover_order_sql(rotate_favorites=rotate_favorites)}, detection_id DESC, object_key) AS rn
-            FROM current_observations WHERE species_key != 'Unknown_species' AND {where}
+            FROM {source} AS obs WHERE species_key != 'Unknown_species' AND {where}
         ) SELECT * FROM ranked WHERE rn = 1 ORDER BY day DESC
         """,
             params,
@@ -1645,6 +1649,18 @@ def fetch_species_covers(
     return result
 
 
+def gallery_day_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Newest first. Counts match the admitted objects on each gallery card."""
+    return {
+        f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}": count
+        for stamp, count in conn.execute(
+            f"""SELECT {DAY}, COUNT(*) FROM {browse_source(conn)}
+            WHERE species_key != 'Unknown_species' GROUP BY {DAY} ORDER BY 1 DESC"""
+        )
+        if stamp and len(stamp) == 8
+    }
+
+
 def fetch_gallery_days(
     conn: sqlite3.Connection,
     *,
@@ -1653,23 +1669,21 @@ def fetch_gallery_days(
     per_page: int = 30,
 ) -> tuple[list[dict[str, Any]], int, int]:
     """Return paged covers and SQL review totals, never historical detail lists."""
-    days_sql = "SELECT DISTINCT substr(REPLACE(timestamp, '-', ''), 1, 8) AS day FROM current_observations WHERE species_key != 'Unknown_species'"
-    total = conn.execute("SELECT COUNT(*) FROM (" + days_sql + ")").fetchone()[0]
+    archive = list(gallery_day_counts(conn))
+    total = len(archive)
     per_page = max(1, min(int(per_page), 100))
     page = max(1, min(page, max(1, (total + per_page - 1) // per_page)))
-    days = [
-        row[0]
-        for row in conn.execute(
-            days_sql + " ORDER BY day DESC LIMIT ? OFFSET ?",
-            (per_page, (page - 1) * per_page),
-        )
-    ]
+    days = archive[(page - 1) * per_page : page * per_page]
+    return gallery_covers(conn, days), total, page
+
+
+def gallery_covers(conn: sqlite3.Connection, days: list[str]) -> list[dict]:
     if not days:
-        return [], total, page
+        return []
     selected = fetch_daily_covers(
         conn,
-        start_date=f"{days[-1][:4]}-{days[-1][4:6]}-{days[-1][6:8]}",
-        end_date=f"{days[0][:4]}-{days[0][4:6]}-{days[0][6:8]}",
+        start_date=days[-1],
+        end_date=days[0],
         rotate_favorites=True,
     )
     for row in selected:
@@ -1679,4 +1693,4 @@ def fetch_gallery_days(
             "boxes_reviewed": row["boxes_reviewed_count"],
             "complete": row["image_count"] == row["reviewed_count"],
         }
-    return selected, total, page
+    return selected

@@ -276,10 +276,14 @@ expands the remaining cards. Today's Visitors keeps all selected species visible
 
 ## Gallery day navigation
 
-The Gallery overview shows 30 days per server-rendered page, newest first.
-Previous/Next links retain access to older days. Review totals describe visible
-offered detections for each day and count current human facts only; pagination
-does not change the shared image or detail-modal interactions.
+The Gallery shows the newest occupied month at `/gallery` and one calendar
+month at `/gallery?month=YYYY-MM`. Day URLs stay at `/gallery/YYYY-MM-DD`.
+Cards are newest first. Empty months have an empty state. Invalid month or
+date inputs return 400. A `?date=YYYY-MM-DD` link redirects to the nearest
+occupied day (newer on ties), anchored at `#day-YYYY-MM-DD`. Legacy `?page=N`
+links target the first day of the former 30-day page, clamped to the archive.
+With no observations both shortcuts return to `/gallery`. Counts describe
+visible detections and current human facts. Shared image interactions stay intact.
 
 ## 0c. Detail Modal Companion Visibility (binding)
 

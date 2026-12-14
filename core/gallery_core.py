@@ -1151,17 +1151,35 @@ def get_favorites_page(
         )
 
 
-def get_gallery_days(*, page: int, per_page: int = 30) -> tuple[list[dict], int, int]:
-    from utils.db.detections import fetch_gallery_days
+def get_gallery_month(
+    *, month: str | None, target: str | None, page: int | None
+) -> dict:
+    from datetime import date
+
+    from utils.db.detections import gallery_covers, gallery_day_counts
 
     with closing_connection() as conn:
         begin_browse(conn)
-        rows, total, page = fetch_gallery_days(
-            conn,
-            min_score=float(config["GALLERY_DISPLAY_THRESHOLD"]),
-            page=page,
-            per_page=per_page,
-        )
+        archive = gallery_day_counts(conn)
+        if target is not None or page is not None:
+            nearest = ""
+            if archive and target is not None:
+                requested = date.fromisoformat(target)
+                nearest = min(
+                    archive,
+                    key=lambda value: abs(date.fromisoformat(value) - requested),
+                )
+            elif archive and page is not None:
+                offset = 30 * min(max(page - 1, 0), (len(archive) - 1) // 30)
+                nearest = list(archive)[offset]
+            return {"redirect": nearest}
+        months: dict[str, dict[str, int]] = {}
+        for day, count in archive.items():
+            entry = months.setdefault(day[:7], {"days": 0, "detections": 0})
+            entry["days"] += 1
+            entry["detections"] += count
+        month = month or next(iter(months), "")
+        rows = gallery_covers(conn, [day for day in archive if day[:7] == month])
     days = []
     for row in rows:
         thumb = row["thumbnail_path_virtual"]
@@ -1179,4 +1197,4 @@ def get_gallery_days(*, page: int, per_page: int = 30) -> tuple[list[dict], int,
                 "review_progress": row["review_progress"],
             }
         )
-    return days, total, page
+    return {"days": days, "month": month, "months": months}

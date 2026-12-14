@@ -16,7 +16,7 @@
 {% if days %}
 <div class="date-grid">
     {% for day in days %}
-    <a href="/gallery/{{ day.date }}" class="date-card fade-in-item"
+    <a id="day-{{ day.date }}" href="/gallery/{{ day.date }}" class="date-card fade-in-item"
         data-review-progress="{{ day.review_progress.reviewed }}/{{ day.review_progress.total }}">
         <div class="date-card__image">
             <img loading="lazy" src="{{ day.cover_path }}" alt="{{ day.date }}">
@@ -31,23 +31,10 @@
     </a>
     {% endfor %}
 </div>
-{% if total_pages > 1 %}
-<nav class="pagination-wrapper" aria-label="Gallery pagination">
-    <ul class="pagination">
-        {% if page > 1 %}
-        <li class="page-item"><a class="page-link" href="{{ url_for('gallery.gallery', page=page-1) }}">Previous</a></li>
-        {% endif %}
-        <li class="page-item disabled"><span class="page-link">{{ page }} / {{ total_pages }}</span></li>
-        {% if page < total_pages %}
-        <li class="page-item"><a class="page-link" href="{{ url_for('gallery.gallery', page=page+1) }}">Next</a></li>
-        {% endif %}
-    </ul>
-</nav>
-{% endif %}
 {% else %}
 <div class="empty-state">
     <div class="empty-state__icon">📷</div>
-    <p>No images in the gallery yet.</p>
+    <p>{{ "No observations this month." if months else "No images in the gallery yet." }}</p>
     <p class="text-sm">Observations will appear here automatically.</p>
 </div>
 {% endif %}

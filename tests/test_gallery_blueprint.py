@@ -436,3 +436,36 @@ def test_human_answer_invalidates_cached_analytics(
     )
     assert response.status_code == 200
     assert cache_service.size() == 0
+
+
+def test_month_and_legacy_gallery_links(seeded_client: tuple) -> None:
+    client, today = seeded_client
+    with db_connection.closing_connection() as conn:
+        _seed_detection(
+            conn,
+            filename="20100101_120000_old.jpg",
+            timestamp="20100101_120000",
+            species="Parus_major",
+            review_status="confirmed_bird",
+            decision_state="confirmed",
+        )
+    latest = client.get("/gallery").get_data(as_text=True)
+    assert f"day-{today}" in latest and "day-2010-01-01" not in latest
+    old = client.get("/gallery?month=2010-01").get_data(as_text=True)
+    assert "day-2010-01-01" in old and f"day-{today}" not in old
+    assert b"No observations this month" in client.get("/gallery?month=2010-02").data
+    for invalid in ("month=2010-13", "month=2010-1", "date=2010-02-29", "page=bad"):
+        assert client.get("/gallery?" + invalid).status_code == 400
+    assert (
+        client.get("/gallery?date=2010-01-02").location
+        == "/gallery?month=2010-01#day-2010-01-01"
+    )
+    assert (
+        client.get("/gallery?page=99").location
+        == f"/gallery?month={today[:7]}#day-{today}"
+    )
+    from core.gallery_core import get_gallery_month
+
+    index = get_gallery_month(month=None, target=None, page=None)["months"]
+    assert index[today[:7]] == {"days": 1, "detections": 2}
+    assert index["2010-01"] == {"days": 1, "detections": 1}

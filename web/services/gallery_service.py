@@ -224,5 +224,7 @@ def get_favorites_page(
     )
 
 
-def get_gallery_days(*, page: int, per_page: int = 30) -> tuple[list[dict], int, int]:
-    return gallery_core.get_gallery_days(page=page, per_page=per_page)
+def get_gallery_month(
+    *, month: str | None, target: str | None, page: int | None
+) -> dict:
+    return gallery_core.get_gallery_month(month=month, target=target, page=page)
