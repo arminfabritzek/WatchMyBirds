@@ -282,7 +282,10 @@ Cards are newest first. Empty months have an empty state. Invalid month or
 date inputs return 400. A `?date=YYYY-MM-DD` link redirects to the nearest
 occupied day (newer on ties), anchored at `#day-YYYY-MM-DD`. Legacy `?page=N`
 links target the first day of the former 30-day page, clamped to the archive.
-With no observations both shortcuts return to `/gallery`. Counts describe
+With no observations both shortcuts return to `/gallery`. Sticky month headings
+open the date picker and year timeline. Tablets and desktops also show the
+timeline beside the cards. Older/newer links work as month URLs and htmx
+enhances them by replacing just the selected edge with another month. Counts describe
 visible detections and current human facts. Shared image interactions stay intact.
 
 ## 0c. Detail Modal Companion Visibility (binding)

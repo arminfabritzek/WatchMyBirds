@@ -1197,4 +1197,23 @@ def get_gallery_month(
                 "review_progress": row["review_progress"],
             }
         )
-    return {"days": days, "month": month, "months": months}
+    today = date.today()
+    try:
+        anniversary = today.replace(year=today.year - 1)
+    except ValueError:
+        anniversary = today.replace(year=today.year - 1, day=28)
+    shortcuts = {}
+    if archive:
+        shortcuts = {
+            "This day last year": anniversary.isoformat(),
+            "Busiest day": max(archive, key=archive.__getitem__),
+            "First day": next(reversed(archive)),
+        }
+    return {
+        "days": days,
+        "month": month,
+        "months": months,
+        "shortcuts": shortcuts,
+        "older": next((key for key in months if key < month), None),
+        "newer": next((key for key in reversed(months) if key > month), None),
+    }

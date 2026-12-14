@@ -469,3 +469,14 @@ def test_month_and_legacy_gallery_links(seeded_client: tuple) -> None:
     index = get_gallery_month(month=None, target=None, page=None)["months"]
     assert index[today[:7]] == {"days": 1, "detections": 2}
     assert index["2010-01"] == {"days": 1, "detections": 1}
+
+    assert "Load older month" in latest
+    assert "Load newer month" in old
+    assert "hx-headers=" in latest and "X-CSRF-Token" in latest
+    fragment = client.get(
+        "/gallery?month=2010-01&edge=older", headers={"HX-Request": "true"}
+    )
+    assert "HX-Request" in fragment.vary
+    assert b"day-2010-01-01" in fragment.data
+    assert b"<html" not in fragment.data and b"Load newer" not in fragment.data
+    assert b"<html" in client.get("/gallery?month=2010-01&edge=older").data

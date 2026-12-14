@@ -1,0 +1,39 @@
+{% from 'components/human_review_progress.html' import render_human_review_progress %}
+{% macro load_month(key, direction) %}
+<a class="archive-load btn btn--secondary" href="{{ url_for('gallery.gallery', month=key) }}"
+   hx-get="{{ url_for('gallery.gallery', month=key, edge=direction) }}"
+   hx-swap="outerHTML" hx-sync="this:drop" data-direction="{{ direction }}">
+    Load {{ direction }} month · {{ labels[key] }}
+</a>
+{% endmacro %}
+{% if newer and edge != 'older' %}{{ load_month(newer, 'newer') }}{% endif %}
+{% if month %}
+<section class="archive-section" data-month="{{ month }}">
+    <h2>
+        <button type="button" popovertarget="archive-jump">
+            {{ labels[month] }} ▾
+            {% if days %}<small>{{ days|length }} {{ 'day' if days|length == 1 else 'days' }} · {{ months[month].detections }} detections</small>{% endif %}
+        </button>
+    </h2>
+    {% if days %}
+<div class="date-grid">
+    {% for day in days %}
+    <a id="day-{{ day.date }}" href="/gallery/{{ day.date }}" class="date-card fade-in-item"
+        data-review-progress="{{ day.review_progress.reviewed }}/{{ day.review_progress.total }}">
+        <div class="date-card__image">
+            <img loading="lazy" src="{{ day.cover_path }}" alt="{{ day.date }}">
+            <span class="date-card__count">{{ day.count }}</span>
+            {% if day.cover_detection_id %}
+            <span class="cover-jump-badge" title="Zum Coverbild springen"
+                onclick="event.preventDefault(); event.stopPropagation(); window.location.href='/gallery/{{ day.date }}#detection-{{ day.cover_detection_id }}';">📌</span>
+            {% endif %}
+        </div>
+        <div class="date-card__label">{{ day.date }}</div>
+        {{ render_human_review_progress(day.review_progress) }}
+    </a>
+    {% endfor %}
+</div>
+    {% endif %}
+</section>
+{% endif %}
+{% if older and edge != 'newer' %}{{ load_month(older, 'older') }}{% endif %}

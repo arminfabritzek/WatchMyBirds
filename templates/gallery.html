@@ -1,41 +1,63 @@
 {% extends 'base.html' %}
-{% from 'components/human_review_progress.html' import render_human_review_progress %}
-
 {% block title %}Gallery - WatchMyBirds{% endblock %}
-
 {% block head %}
-{# Styles migrated to design-system.css: DATE GRID section #}
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+<script defer src="/assets/vendor/htmx/2.0.11/htmx.min.js?v={{ asset_version }}"></script>
+<script defer src="/assets/js/gallery_months.js?v={{ asset_version }}"></script>
 {% endblock %}
-
-{% block content %}
-{# Page Header #}
-<div class="page__header">
-    <h1 class="page__title">Gallery</h1>
-</div>
-
-{% if days %}
-<div class="date-grid">
-    {% for day in days %}
-    <a id="day-{{ day.date }}" href="/gallery/{{ day.date }}" class="date-card fade-in-item"
-        data-review-progress="{{ day.review_progress.reviewed }}/{{ day.review_progress.total }}">
-        <div class="date-card__image">
-            <img loading="lazy" src="{{ day.cover_path }}" alt="{{ day.date }}">
-            <span class="date-card__count">{{ day.count }}</span>
-            {% if day.cover_detection_id %}
-            <span class="cover-jump-badge" title="Zum Coverbild springen"
-                onclick="event.preventDefault(); event.stopPropagation(); window.location.href='/gallery/{{ day.date }}#detection-{{ day.cover_detection_id }}';">📌</span>
-            {% endif %}
-        </div>
-        <div class="date-card__label">{{ day.date }}</div>
-        {{ render_human_review_progress(day.review_progress) }}
+{% macro timeline() %}
+{% for year, entries in years.items() %}
+<h3>{{ year }}</h3>
+<div class="archive-months">
+    {% for key in entries %}
+    <a href="{{ url_for('gallery.gallery', month=key) }}" data-month-link="{{ key }}"
+       {% if key == month %}aria-current="date"{% endif %}
+       aria-label="{{ labels[key] }}, {{ months[key].days }} days, {{ months[key].detections }} detections">
+        {{ labels[key][:3] }} <small>{{ months[key].days }}d</small>
     </a>
     {% endfor %}
 </div>
-{% else %}
-<div class="empty-state">
-    <div class="empty-state__icon">📷</div>
-    <p>{{ "No observations this month." if months else "No images in the gallery yet." }}</p>
-    <p class="text-sm">Observations will appear here automatically.</p>
+{% endfor %}
+{% endmacro %}
+{% block content %}
+<div class="page__header archive-top">
+    <h1 class="page__title">Gallery</h1>
+    <button class="btn btn--secondary" type="button" popovertarget="archive-jump">Jump to…</button>
 </div>
-{% endif %}
+<div id="archive-jump" popover aria-label="Gallery timeline">
+    <header class="archive-top">
+        <h2>Jump to…</h2>
+        <button type="button" class="btn btn--secondary" popovertarget="archive-jump" popovertargetaction="hide">Close</button>
+    </header>
+    <form action="{{ url_for('gallery.gallery') }}" method="get">
+        <label for="archive-date">Go to date</label>
+        <input id="archive-date" name="date" type="date" required>
+        <button class="btn btn--primary">Go</button>
+    </form>
+    {% if months %}
+    <nav class="archive-shortcuts" aria-label="Date shortcuts">
+        {% for label, stamp in shortcuts.items() %}
+        <a href="{{ url_for('gallery.gallery', date=stamp) }}">{{ label }}</a>
+        {% endfor %}
+    </nav>
+    <nav aria-label="Browse months">{{ timeline() }}</nav>
+    {% endif %}
+</div>
+<div class="archive-layout">
+    <div id="archive-stream" hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}'>
+        {% include 'partials/gallery_month.html' %}
+        {% if not days %}
+        <div class="empty-state">
+            <div class="empty-state__icon">📷</div>
+            <p>{{ "No observations this month." if months else "No images in the gallery yet." }}</p>
+        </div>
+        {% endif %}
+    </div>
+    {% if months %}
+    <nav class="archive-rail" aria-label="Timeline">
+        <strong>Timeline</strong>
+        {{ timeline() }}
+    </nav>
+    {% endif %}
+</div>
 {% endblock %}

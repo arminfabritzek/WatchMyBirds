@@ -612,9 +612,33 @@ def gallery_route() -> Response | str:
         if not day:
             return redirect(url_for("gallery.gallery"))
         return redirect(url_for("gallery.gallery", month=day[:7], _anchor=f"day-{day}"))
-    return render_template(
-        "gallery.html", current_path="/gallery", image_width=IMAGE_WIDTH, **result
+    edge = (
+        request.args.get("edge")
+        if request.headers.get("HX-Request") == "true"
+        else None
     )
+    if edge not in {None, "older", "newer"}:
+        abort(400)
+    years: dict[str, list[str]] = {}
+    labels = {}
+    for key in [*result["months"], result["month"]]:
+        if key and key not in labels:
+            labels[key] = datetime.strptime(key, "%Y-%m").strftime("%B %Y")
+            if key in result["months"]:
+                years.setdefault(key[:4], []).append(key)
+    response = Response(
+        render_template(
+            "partials/gallery_month.html" if edge else "gallery.html",
+            current_path="/gallery",
+            image_width=IMAGE_WIDTH,
+            years=years,
+            labels=labels,
+            edge=edge,
+            **result,
+        )
+    )
+    response.vary.add("HX-Request")
+    return response
 
 
 def subgallery_route(date):

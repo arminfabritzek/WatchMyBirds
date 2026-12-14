@@ -10677,3 +10677,91 @@ button.wm-bird-editor__box-verdict:disabled { cursor: default; opacity: 0.65; }
     color: var(--color-text-muted);
     font-weight: 400;
 }
+
+/* Gallery month stream and date picker */
+.archive-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+}
+.archive-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
+.archive-rail { display: none; }
+.archive-section h2 {
+    position: sticky;
+    top: var(--appbar-height);
+    z-index: 20;
+    margin: 0 0 var(--space-sm);
+    background: var(--color-bg);
+    padding-block: var(--space-xs);
+}
+.archive-section h2 button, .archive-months a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2xs);
+    min-height: 44px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-xs);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.archive-section h2 button { width: 100%; padding-inline: var(--space-sm); }
+.archive-layout small, .archive-months small { font-size: .78rem; color: var(--color-text-muted); font-weight: 400; }
+.archive-section .date-grid { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: var(--space-xs); }
+.archive-section .date-card { scroll-margin-top: calc(var(--appbar-height) + 88px); opacity: 1; transform: none; }
+.archive-section { margin-bottom: var(--space-lg); }
+.archive-load.btn { width: 100%; min-height: 46px; }
+.archive-load.htmx-request { opacity: .6; pointer-events: none; }
+#archive-jump {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 85dvh;
+    margin: 0 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-md) calc(var(--space-lg) + env(safe-area-inset-bottom));
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+#archive-jump::backdrop { background: rgb(0 0 0 / 45%); }
+#archive-jump header { position: sticky; top: 0; background: var(--color-surface); padding-block: var(--space-sm); }
+#archive-jump h2 { font-size: 1.25rem; margin: 0; }
+#archive-jump form, .archive-shortcuts { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+#archive-jump label { width: 100%; }
+#archive-date { min-width: 0; flex: 1; padding: var(--space-xs); color: inherit; background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-md); min-height: 44px; }
+.archive-shortcuts a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; }
+.archive-months { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-2xs); }
+.archive-months a { font-size: .875rem; }
+.archive-months a[aria-current], .archive-months a:hover, .archive-section h2 button:hover {
+    background: var(--color-surface-3);
+    border-color: var(--color-primary);
+    box-shadow: inset 3px 0 var(--color-primary);
+}
+.archive-rail h3, #archive-jump h3 { font-size: 1rem; margin: var(--space-md) 0 var(--space-xs); }
+a[href]:active, .archive-section h2 button:active { opacity: .7; }
+@media (min-width: 768px) {
+    #archive-jump { inset: 0; margin: auto; width: min(90vw, 480px); height: fit-content; border-radius: var(--radius-xl); }
+    .archive-layout { grid-template-columns: minmax(0,1fr) 188px; }
+    .archive-rail {
+        display: block;
+        position: sticky;
+        top: calc(var(--appbar-height) + var(--space-md));
+        align-self: start;
+        max-height: calc(100dvh - var(--appbar-height) - var(--space-xl));
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: var(--space-xs);
+        border-left: 1px solid var(--color-border);
+    }
+    .archive-rail .archive-months { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .archive-section .date-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-md); }
+}

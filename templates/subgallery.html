@@ -30,7 +30,7 @@
             Batch Edit</button>
         <a href="/edit/{{ date }}" class="btn btn--secondary">Edit Page</a>
         {% endif %}
-        <a href="/gallery" class="btn btn--secondary">← Gallery</a>
+        <a href="/gallery?month={{ date[:7] }}#day-{{ date }}" class="btn btn--secondary">← Gallery</a>
     </div>
 </nav>
 
