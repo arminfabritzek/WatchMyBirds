@@ -1,11 +1,11 @@
-# WatchMyBirds design v2 · proposal
+# WatchMyBirds design v2 · Copper
 
 [Compare the three gallery previews](design-v2.html) locally. Switch between
 Light and Dark, select a palette to view it at full width, and open a photo.
 The dates, counts and navigation labels illustrate the layout. No station data
 or network connection is required. This proposal changes no app styles or rules.
 
-## Decisions for review
+## Palette decision
 
 Use one accent for actions, with a second cue such as an underline, chevron,
 outline or filled button. Keep species markers and destructive actions distinct.
@@ -18,8 +18,8 @@ Filled buttons reverse foreground and background.
 | B · Lake | #1854AB | 6.68:1 | #94C7FF | 8.27:1 |
 | C · Copper | #A13D12 | 6.06:1 | #FFAE80 | 8.09:1 |
 
-Start with A for a natural palette. B gives the strongest light-mode contrast.
-C echoes warm plumage but needs careful separation from deletion controls.
+Option C was selected on 14 December 2026. Reserve copper for navigation and
+ordinary actions. Destructive controls keep a distinct red outline and label.
 
 ## Phone first
 
@@ -40,17 +40,17 @@ C echoes warm plumage but needs careful separation from deletion controls.
   previous/next buttons, keyboard controls and a position label. Suspend
   swipe navigation during zoom or box editing. Preserve original image UX.
 
-## Only after approval
+## Implementation
 
-Introduce a layered CSS file (tokens, base, components, utilities) with a scoped
-migration path for existing unlayered styles. Begin with Gallery and issue #196,
-then move through species, favorites, review, live and administration. Check
-phone and desktop in both themes for each page. Retire Bootstrap CSS last,
-after checking dependent components and utilities.
+The [binding core](UI_STANDARD.md) links to the [component contracts](UI_COMPONENTS.md).
+The first stylesheet, `assets/design-v2.css`, declares layer order. Foundation
+provides local layout, form and modal primitives. The legacy layer contains
+the existing component geometry. Tokens, components and utilities finish
+the cascade. Page-specific unlayered styles still take precedence.
 
-Proposed documentation changes require a separate yes. Keep a short binding
-core in UI_STANDARD.md with links to component references, retaining the shared
-image viewer, toolbox and data contracts. Suggested CLAUDE.md wording follows.
-
-> Server-rendered Flask/Jinja. htmx and vendored unbuilt JS allowed. No Node
-> at runtime or in the updater. Check phone first, then desktop.
+Phone tabs complement the compact navigation. The gallery date picker uses
+one dialog with native popover commands as a fallback without JavaScript.
+The shared viewer uses snap positions to invoke the existing Previous and
+Next actions while keeping image, boxes and controls together. Review retains
+its lazy loading. The existing Bootstrap JavaScript handles image and settings
+dialogs. The application no longer requests Bootstrap CSS.

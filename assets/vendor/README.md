@@ -1,8 +1,8 @@
 # Bundled browser dependencies
 
-Bootstrap 5.3.2 supplies the existing grid utilities and components. Its CSS and
-JavaScript bundle are served by the appliance so a fresh browser can use the UI
-without internet access. No Node.js runtime or build step is needed on the Pi.
+Bootstrap 5.3.2 supplies the local JavaScript controller for existing modals
+and alerts. The app uses its own CSS. The archived upstream CSS is no longer
+loaded. Gallery month links use [local htmx](htmx/2.0.11/README.md). No Node.js runtime or build step is needed on the Pi.
 
 The files in `bootstrap/5.3.2/` are unmodified upstream release files:
 

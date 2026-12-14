@@ -24,7 +24,7 @@
     <h1 class="page__title">Gallery</h1>
     <button class="btn btn--secondary" type="button" popovertarget="archive-jump">Jump to…</button>
 </div>
-<div id="archive-jump" popover aria-label="Gallery timeline">
+<dialog id="archive-jump" popover aria-label="Gallery timeline">
     <header class="archive-top">
         <h2>Jump to…</h2>
         <button type="button" class="btn btn--secondary" popovertarget="archive-jump" popovertargetaction="hide">Close</button>
@@ -42,7 +42,7 @@
     </nav>
     <nav aria-label="Browse months">{{ timeline() }}</nav>
     {% endif %}
-</div>
+</dialog>
 <div class="archive-layout">
     <div id="archive-stream" hx-headers='{{ {"X-CSRF-Token": csrf_token}|tojson }}'>
         {% include 'partials/gallery_month.html' %}

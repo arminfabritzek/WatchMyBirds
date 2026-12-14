@@ -36,8 +36,24 @@
         const link = event.detail.elt;
         if (link.matches('.archive-load')) location.assign(link.href);
     }
-    picker.addEventListener('toggle', () => {
-        if (picker.matches(':popover-open')) picker.scrollTop = 0;
+    // Native popover commands still work if scripting is disabled.
+    document.addEventListener('click', event => {
+        const control = event.target.closest('[popovertarget="archive-jump"]');
+        if (!control) return;
+        event.preventDefault();
+        if (picker.open) {
+            picker.close();
+        } else {
+            picker.removeAttribute('popover');
+            picker.showModal();
+            picker.scrollTop = 0;
+        }
+    });
+    picker.addEventListener('click', event => {
+        if (event.target !== picker) return;
+        const box = picker.getBoundingClientRect();
+        if (event.clientY < box.top || event.clientY > box.bottom ||
+            event.clientX < box.left || event.clientX > box.right) picker.close();
     });
     update();
 })();

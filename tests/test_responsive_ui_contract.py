@@ -32,8 +32,8 @@ def _media_blocks(condition: str) -> list[str]:
             raise AssertionError(f"Unclosed CSS media block: {marker}")
 
 
-def test_authenticated_appbar_collapses_at_laptop_width() -> None:
-    blocks = _media_blocks("(max-width: 1100px)")
+def test_authenticated_appbar_collapses_below_desktop_width() -> None:
+    blocks = _media_blocks("(width < 64rem)")
 
     assert any(
         ".app-bar__toggle" in block

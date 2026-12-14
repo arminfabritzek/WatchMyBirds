@@ -409,7 +409,7 @@ read once from `utils.deploy_info.read_build_metadata()["git_commit"]` when the
 pages blueprint is registered. A new build commit changes all asset URLs after
 one page reload. Restart the application after installing a new build; tabs
 already open need a reload. Required scripts and styles are served by the
-appliance, including the pinned Bootstrap files in `assets/vendor/`. Typography
+appliance, including local htmx and Bootstrap JavaScript in `assets/vendor/`. Typography
 uses the existing system-font stacks; do not add remote font requests. The UI
 must load and its local controls must work without internet access or a warm
 browser cache. External links and explicitly enabled integrations may still
@@ -1039,6 +1039,11 @@ opens it, Escape closes it, and Arrow Up/Down moves through menu items.
 ---
 
 ## 4. Standard Image Viewer
+
+`assets/js/photo-swipe.js` enhances a group of navigable images with a
+position label and scroll-snap navigation in Full mode. Keep the image and
+overlay inside the same viewer. Use the existing modal controls for navigation,
+including lazy Review groups. Never advance on a swipe while zoomed or editing.
 
 ```html
 <div class="modal-image-viewer wm-image-viewer">

@@ -98,6 +98,26 @@
         {% endif %}
     </nav>
 </header>
+<nav class="phone-tabs" aria-label="Main">
+    {% set routes = [
+        ('/', 'Live', 'M2 5h14v14H2z M16 10l6-4v12l-6-4'),
+        ('/species', 'Species', 'M3 19Q2 3 21 3Q20 21 3 19L16 8'),
+        ('/favorites', 'Favorites', 'M12 21L3 12C-2 5 7 0 12 7C17 0 26 5 21 12Z'),
+        ('/gallery', 'Gallery', 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.1')
+    ] %}
+    {% for path, label, icon in routes %}
+    <a href="{{ path }}"{% if request.path == path or request.path.startswith(path ~ '/') %} aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>
+        {{ label }}
+    </a>
+    {% endfor %}
+    <button type="button" aria-controls="appBarNav" aria-expanded="false" id="moreTabs"
+            {% if request.path != "/" and request.path.split("/")[1] not in ("gallery", "species", "favorites") %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        More
+    </button>
+</nav>
+
 
 {# Status Bar - LED ticker (stretches) + CPU/RAM/TEMP/GB pinned right.
    Weather + station name + live detections all scroll inside the ticker;
@@ -725,6 +745,25 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        const more = document.getElementById('moreTabs');
+        const menu = document.getElementById('appBarNav');
+        more.addEventListener('click', event => {
+            event.stopPropagation();
+            toggleNav();
+            if (menu.classList.contains('open')) menu.querySelector('a').focus();
+        });
+        const syncMenu = () => {
+            const expanded = String(menu.classList.contains('open'));
+            more.setAttribute('aria-expanded', expanded);
+            document.querySelector('.app-bar__toggle').setAttribute('aria-expanded', expanded);
+        };
+        new MutationObserver(syncMenu).observe(menu, {attributes: true, attributeFilter: ['class']});
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && menu.classList.contains('open')) {
+                menu.classList.remove('open');
+                (more.offsetWidth ? more : document.querySelector('.app-bar__toggle')).focus();
+            }
+        });
         // Close mobile nav on link click
         document.querySelectorAll('.app-bar__nav .app-bar__link:not(.app-bar__dropdown-trigger)').forEach(link => {
             link.addEventListener('click', () => {
