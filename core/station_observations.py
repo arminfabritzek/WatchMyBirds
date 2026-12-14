@@ -180,7 +180,7 @@ def media_paths(det: dict) -> dict:
 
     def url(path: Path | None, root: Path, prefix: str) -> str:
         return (
-            prefix + quote(path.relative_to(root).as_posix())
+            prefix + quote(path.relative_to(root.resolve()).as_posix())
             if path and path.is_file()
             else ""
         )

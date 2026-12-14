@@ -550,3 +550,23 @@ def test_done_includes_partial_current_answers_without_closing_open_cases(
     )
     assert fetch_observation_page(conn, answered=True)[1] == 0
     assert fetch_observation_page(conn, answered=False)[1] == 1
+
+
+def test_media_urls_under_symlinked_station(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from config import get_config
+    from core.station_observations import media_paths
+
+    station = tmp_path / "station"
+    (tmp_path / "data").mkdir()
+    station.symlink_to(tmp_path / "data", target_is_directory=True)
+    monkeypatch.setitem(get_config(), "OUTPUT_DIR", str(station))
+    folder = station / "derivatives" / "optimized" / "2026-10-13"
+    folder.mkdir(parents=True)
+    (folder / "20261013_082211_101.webp").touch()
+    media = media_paths({"image_filename": "20261013_082211_101.jpg"})
+    assert (
+        media["full_path"]
+        == "/uploads/derivatives/optimized/2026-10-13/20261013_082211_101.webp"
+    )
