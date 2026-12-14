@@ -2,11 +2,31 @@
 
 ## Unreleased
 
+### Added
+
+- The **Gallery** shows one month at a time. A timeline lists every year and
+  month with photos, **Jump to…** and **Go to date** open any day directly, and
+  older or newer months load as you scroll. On phones the month heading opens
+  the timeline. Old `?page=` gallery links redirect to the matching month.
+- Phones and tablets get a bottom navigation bar, and you can swipe between
+  photos in the photo viewer.
+
 ### Changed
 
+- The **Species**, **Gallery**, **Review** and species pages load much faster
+  on large archives. The first start after the update builds a browsing index
+  once; on a large station this takes a while, briefly blocks writes and makes
+  the database roughly a quarter larger.
+- New look: copper navigation, forest-green action buttons in light and dark
+  mode, and visible hints on cards and photos you can tap.
 - The **Auto Cam** button in the status bar is a switch, so you can see at a
   glance whether it is off, on, or returning the camera home (with a
   countdown). Its label is also readable in dark mode now.
+
+### Fixed
+
+- Photos no longer go missing when the station's image folder is reached
+  through a symbolic link.
 
 ## 0.5.17 - 2026-12-09
 
