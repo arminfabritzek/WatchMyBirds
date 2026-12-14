@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WatchMyBirds · Gallery colour study</title>
+<style>
+*{box-sizing:border-box}
+body{--paper:#f4f6f5;--surface:#fff;--ink:#17231f;--muted:#52605b;--line:#d5ded9;--on:#fff;margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+body.dark{--paper:#141b20;--surface:#202a30;--ink:#f4f6f5;--muted:#b7c8c9;--line:#425056;--on:#141b20;color-scheme:dark}
+main{max-width:1320px;margin:auto;padding:clamp(12px,3vw,48px)}
+header,.tools,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em}h2{letter-spacing:-.03em}
+small,.hint{color:var(--muted);font-size:14px}
+button{color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-height:44px;font:inherit;font-weight:600;cursor:pointer}
+button:active{opacity:.7}button:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.tools{margin:20px 0 30px;justify-content:flex-start}
+[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+#options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:22px}
+article,dialog{--accent:var(--light)}.dark article,.dark dialog{--accent:var(--night)}
+article[hidden]{display:none}
+.row{margin:0 4px 12px}.row b{font:600 14px ui-monospace,monospace;color:var(--accent)}
+.frame{background:var(--surface);border:1px solid var(--line);border-radius:22px;overflow:hidden;padding:18px}
+.brand{font-weight:750;letter-spacing:-.04em;font-size:17px}
+.action{color:var(--on);background:var(--accent);border:0}
+.month{padding:10px 0;font-weight:650;display:flex;width:100%;justify-content:space-between;align-items:center;color:var(--accent);border-color:currentColor;margin:16px 0 12px}
+.cards{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards button{padding:0;text-align:left;overflow:hidden;color:var(--accent)}
+img{display:block;width:100%;aspect-ratio:1.26;object-fit:cover}
+.cards span,.cards small{display:block;padding:7px 10px 0}.cards small{padding:0 10px 9px;font-weight:400;font-size:13px}
+.cards span:after{content:"›";float:right}
+nav{border-top:1px solid var(--line);margin:18px 0 -6px;padding-top:10px;font-size:12px;font-weight:600;gap:3px}
+nav span{display:grid;justify-items:center;gap:3px;color:var(--accent)}
+svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav span:nth-child(4){text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+dialog{background:var(--surface);color:var(--ink);border:0;width:min(100%,480px);padding:16px;border-radius:20px 20px 0 0;margin:auto auto 0}
+dialog::backdrop{background:#09131199}
+dialog header{margin-bottom:12px}
+.photos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:12px}
+.photos img{flex:none;scroll-snap-align:start}
+footer{margin-top:12px}
+@media(min-width:64rem){
+.single .cards{grid-template-columns:repeat(4,1fr)}
+.single .frame{display:flex;flex-direction:column}
+.single nav{order:-1;border:0;border-bottom:1px solid var(--line);margin:0 0 16px;padding:0 0 12px;justify-content:flex-start;gap:32px;font-size:16px}
+.single nav span{display:flex;gap:8px}
+dialog{margin:auto;border-radius:20px}
+}
+</style>
+<main>
+<header><div><small>WATCHMYBIRDS &nbsp; / &nbsp; DESIGN STUDY 01</small><h1>Gallery accents</h1></div>
+<button id="mode">Switch to Dark</button></header>
+<p class="hint">Choose a palette to expand it. Open a photo to try the viewer. Navigation labels are samples.</p>
+<div class="tools" id="tools"></div>
+<div id="options"></div>
+</main>
+<dialog id="viewer"><header><h2 id="caption"></h2><button onclick="this.closest('dialog').close()">Close</button></header>
+<div class="photos"></div><footer><button id="prev">← Previous</button><span id="position"></span><button id="next" class="action">Next →</button></footer></dialog>
+<script>
+const palettes=[['A · Forest','#006650','#6fe6ba'],['B · Lake','#1854ab','#94c7ff'],['C · Copper','#a13d12','#ffae80']];
+const birds=[['Erithacus_rubecula','Robin',20],['Cyanistes_caeruleus','Blue tit',13],['Carduelis_carduelis','Goldfinch',51],['Parus_major','Great tit',24]];
+const icons=['M2 5h14v14H2z M16 10l6-4v12l-6-4','M3 19Q2 3 21 3Q20 21 3 19L16 8','M12 21L3 12C-2 5 7 0 12 7C17 0 26 5 21 12Z','M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.1','M4 6h16M4 12h16M4 18h16'];
+const options=document.querySelector('#options'), tools=document.querySelector('#tools'), viewer=document.querySelector('dialog'), strip=document.querySelector('.photos');
+const photo=i=>`<img src="../assets/review_species/${birds[i][0]}.webp" alt="${birds[i][1]}">`;
+strip.innerHTML=birds.map((_,i)=>photo(i)).join('');
+options.innerHTML=palettes.map(([name,light,night])=>`<article style="--light:${light};--night:${night}">
+<div class="row"><h2>${name}</h2><b>${light}</b></div>
+<div class="frame"><header><span class="brand">WatchMyBirds</span><button class="action expand">Expand</button></header>
+<div class="month"><span>October 2026</span><span>4 days</span></div>
+<div class="cards">${birds.map((bird,i)=>`<button data-index="${i}">${photo(i)}<span>Oct ${16-i}</span><small>${bird[2]} detections</small></button>`).join('')}</div>
+<nav>${['Live','Species','Favorites','Gallery','More'].map((label,i)=>`<span><svg viewBox="0 0 24 24"><path d="${icons[i]}"/></svg>${label}</span>`).join('')}</nav></div></article>`).join('');
+const articles=[...options.children];
+function select(index){
+ options.classList.toggle('single',index>=0);
+ articles.forEach((card,i)=>{card.hidden=index>=0&&i!==index;card.querySelector('.expand').textContent=index<0?'Expand':'Compare'});
+ [...tools.children].forEach((item,i)=>item.setAttribute('aria-pressed',i===index+1));
+}
+['Compare',...palettes.map(p=>p[0])].forEach((name,i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>select(i-1);tools.append(b)});
+select(-1);
+document.querySelector('#mode').onclick=e=>{
+ const dark=document.body.classList.toggle('dark');
+ e.target.textContent=dark?'Switch to Light':'Switch to Dark';
+ articles.forEach((a,i)=>a.querySelector('b').textContent=palettes[i][dark?2:1]);
+};
+function refresh(){
+ const i=Math.round(strip.scrollLeft/strip.clientWidth);
+ viewer.querySelector('#caption').textContent=birds[i][1];
+ viewer.querySelector('#position').textContent=(i+1)+' / 4';
+ viewer.querySelector('#prev').disabled=i===0;
+ viewer.querySelector('#next').disabled=i===3;
+}
+strip.onscroll=refresh;
+viewer.querySelector('#prev').onclick=()=>strip.scrollBy(-strip.clientWidth,0);
+viewer.querySelector('#next').onclick=()=>strip.scrollBy(strip.clientWidth,0);
+articles.forEach((a,i)=>{
+ a.querySelector('.expand').onclick=()=>select(options.classList.contains('single')?-1:i);
+ a.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{
+  viewer.style.cssText=a.style.cssText; viewer.showModal();
+  strip.scrollLeft=Number(b.dataset.index)*strip.clientWidth;refresh();
+ });
+});
+</script>
+</html>
