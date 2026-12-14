@@ -152,16 +152,22 @@ def test_live_player_survives_visibility_in_fullscreen(
             page.evaluate("document.exitFullscreen()")
             page.wait_for_function("() => !document.fullscreenElement")
             toggle = page.locator("#appbarAutoCamToggle")
+            track = toggle.locator(".status-bar__auto-cam-switch")
+            off = "rgb(105, 117, 123)" if theme == "dark" else "rgb(144, 154, 154)"
+            on = "rgb(111, 230, 186)" if theme == "dark" else "rgb(0, 102, 80)"
+            api.expect(track).to_have_css("background-color", off)
             before_tracking = len(status_requests)
             toggle.click()
             api.expect(page.locator("#trackingOverlay")).to_be_visible()
             page.wait_for_timeout(650)
             assert len(status_requests) > before_tracking + 1
+            api.expect(track).to_have_css("background-color", on)
             toggle.click()
             api.expect(page.locator("#trackingOverlay")).to_be_hidden()
             after_disabled = len(status_requests)
             page.wait_for_timeout(650)
             assert len(status_requests) == after_disabled
+            api.expect(track).to_have_css("background-color", off)
             assert not errors
             browser.close()
     finally:

@@ -324,16 +324,11 @@
         margin-top: 0;
     }
 
-    /* Auto-Cam toggle in the sysinfo cluster: a pill holding a small
-       switch, so on/off reads without knowing the app. Off = grey track,
-       knob left; on = red track, knob right; returning home = amber with
-       the countdown. The red is local to this control: the palette's
-       muted danger tone is too close to the grey off state. */
+    /* Keep the off track neutral even when the action palette changes. */
     .status-bar__auto-cam {
-        --auto-cam-on: #c8423a;
+        --auto-cam-off: #909a9a;
         --auto-cam-returning: var(--color-warning);
-        --auto-cam-fg: var(--color-text);
-        --auto-cam-muted: var(--color-text-muted);
+        --auto-cam-muted: #53615d;
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -352,17 +347,9 @@
         cursor: pointer;
         transition: background-color 120ms, border-color 120ms, opacity 120ms;
     }
-    @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]) .status-bar__auto-cam {
-            --auto-cam-on: #ff6b5e;
-            --auto-cam-fg: #e8ebec;
-            --auto-cam-muted: #a0a7a8;
-        }
-    }
     :root[data-theme="dark"] .status-bar__auto-cam {
-        --auto-cam-on: #ff6b5e;
-        --auto-cam-fg: #e8ebec;
-        --auto-cam-muted: #a0a7a8;
+        --auto-cam-off: #69757b;
+        --auto-cam-muted: #b7c8c9;
     }
     .status-bar__auto-cam:disabled {
         cursor: not-allowed;
@@ -382,7 +369,7 @@
         width: 24px;
         height: 14px;
         border-radius: 7px;
-        background: var(--color-accent);
+        background: var(--auto-cam-off);
         transition: background-color 160ms;
     }
     .status-bar__auto-cam-switch::after {
@@ -392,29 +379,18 @@
         width: 10px;
         height: 10px;
         border-radius: 50%;
-        background: var(--color-surface);
+        background: var(--action-ink);
         content: "";
         transition: transform 160ms;
     }
-    /* The status rail pins light-theme ink (#2b3033) in every theme, but its
-       background follows the page, so dark mode needs its own label colors. */
-    /* The on border is 2px; padding shrinks by 1px so the pill keeps its size. */
-    .status-bar__auto-cam[data-enabled="true"] {
-        padding: 1px 8px;
-        border: 2px solid var(--auto-cam-on);
-        --auto-cam-tint: color-mix(in srgb, var(--auto-cam-on) 12%, transparent);
-        background: linear-gradient(var(--auto-cam-tint), var(--auto-cam-tint)), var(--color-bg);
-        color: var(--auto-cam-fg);
-    }
     .status-bar__auto-cam[data-enabled="true"] .status-bar__auto-cam-switch {
-        background: var(--auto-cam-on);
+        background: var(--action);
     }
     .status-bar__auto-cam[data-enabled="true"] .status-bar__auto-cam-switch::after {
         transform: translateX(10px);
     }
     .status-bar__auto-cam[data-enabled="true"][data-returning="true"] {
         border-color: var(--auto-cam-returning);
-        --auto-cam-tint: color-mix(in srgb, var(--auto-cam-returning) 16%, transparent);
     }
     .status-bar__auto-cam[data-enabled="true"][data-returning="true"] .status-bar__auto-cam-switch {
         background: var(--auto-cam-returning);
