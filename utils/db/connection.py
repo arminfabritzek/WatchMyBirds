@@ -516,6 +516,12 @@ def _init_schema(
             "Human-answer migration failed; deletion remains disabled"
         )
 
+    else:
+        # Incomplete legacy schemas must remain accessible for recovery.
+        from utils.db.browse import initialize_browse_index
+
+        initialize_browse_index(conn)
+
 
 def _retire_reject_audit(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN IMMEDIATE")

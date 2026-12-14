@@ -26,6 +26,7 @@ from utils.db import (
 from utils.db import (
     fetch_sibling_detections as db_fetch_sibling_detections,
 )
+from utils.db.browse import begin_browse
 from utils.db.detections import effective_bbox_projection_sql
 from utils.image_ops import generate_preview_thumbnail as _generate_preview_thumbnail
 from utils.log_safety import safe_log_value as _slv
@@ -1084,7 +1085,7 @@ def get_species_covers(
     from utils.db.detections import fetch_species_covers
 
     with closing_connection() as conn:
-        conn.execute("BEGIN")
+        begin_browse(conn)
         return [
             dict(row)
             for row in fetch_species_covers(
@@ -1109,7 +1110,7 @@ def get_species_page(
     from utils.db.detections import fetch_species_page
 
     with closing_connection() as conn:
-        conn.execute("BEGIN")
+        begin_browse(conn)
         rows, total, page = fetch_species_page(
             conn,
             species,
@@ -1126,6 +1127,7 @@ def get_favorite_species() -> list[str]:
     from utils.db.detections import fetch_favorite_species
 
     with closing_connection() as conn:
+        begin_browse(conn)
         return fetch_favorite_species(conn)
 
 
@@ -1139,7 +1141,7 @@ def get_favorites_page(
     from utils.db.detections import fetch_favorites_page
 
     with closing_connection() as conn:
-        conn.execute("BEGIN")
+        begin_browse(conn)
         return fetch_favorites_page(
             conn,
             species=species,
@@ -1153,7 +1155,7 @@ def get_gallery_days(*, page: int, per_page: int = 30) -> tuple[list[dict], int,
     from utils.db.detections import fetch_gallery_days
 
     with closing_connection() as conn:
-        conn.execute("BEGIN")
+        begin_browse(conn)
         rows, total, page = fetch_gallery_days(
             conn,
             min_score=float(config["GALLERY_DISPLAY_THRESHOLD"]),

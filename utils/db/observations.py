@@ -46,6 +46,18 @@ def identity_sql(
         ELSE {fallback} END"""
 
 
+REFUTED_SQL = """refuted_species AS MATERIALIZED (
+        SELECT DISTINCT REPLACE(proposal_species_key, ' ', '_') AS species
+        FROM current_human_label_facts
+        WHERE fact_type = 'species_identity' AND answer_value = 'wrong'
+            AND proposal_species_key IS NOT NULL
+    )"""
+WARNING_SQL = """COALESCE(review_reason, CASE
+            WHEN origin = 'automatic' AND proposed_species IN (SELECT species FROM refuted_species)
+                THEN 'History hint: an earlier proposal of this species was refuted'
+            END)"""
+
+
 def recreate_observations_view(conn: sqlite3.Connection) -> None:
     """Rebuild the current object projection at application startup.
 
@@ -54,14 +66,9 @@ def recreate_observations_view(conn: sqlite3.Connection) -> None:
     indexes guarantee one current fact per axis, including retracted chains.
     """
     conn.execute("DROP VIEW IF EXISTS current_observations")
-    conn.execute("""
+    conn.execute(f"""
     CREATE VIEW current_observations AS
-    WITH refuted_species AS MATERIALIZED (
-        SELECT DISTINCT REPLACE(proposal_species_key, ' ', '_') AS species
-        FROM current_human_label_facts
-        WHERE fact_type = 'species_identity' AND answer_value = 'wrong'
-            AND proposal_species_key IS NOT NULL
-    ), proposals AS (
+    WITH {REFUTED_SQL}, proposals AS (
         SELECT 'detection:' || d.detection_id AS object_key, d.detection_id,
             NULL AS manual_object_id, d.image_filename, i.timestamp,
             i.source_id, COALESCE(s.type, 'unknown') AS source_type,
@@ -122,10 +129,7 @@ def recreate_observations_view(conn: sqlite3.Connection) -> None:
                 END), 0) AS admitted
         FROM evidence
     ), observations AS (
-        SELECT *, COALESCE(review_reason, CASE
-            WHEN origin = 'automatic' AND proposed_species IN (SELECT species FROM refuted_species)
-                THEN 'History hint: an earlier proposal of this species was refuted'
-            END) AS warning,
+        SELECT *, {WARNING_SQL} AS warning,
             CASE WHEN admitted AND active
             THEN proposed_species ELSE 'Unknown_species' END AS species_key,
             (active AND presence = 'present' AND NOT admitted) AS unknown_bird
@@ -148,14 +152,17 @@ def selection_sql(selection: dict[str, str] | None = None) -> tuple[str, list[st
 
 
 def species_summaries(
-    conn: sqlite3.Connection, selection: dict[str, str] | None = None
+    conn: sqlite3.Connection,
+    selection: dict[str, str] | None = None,
+    *,
+    source: str = "current_observations",
 ) -> list[dict]:
     where, params = selection_sql(selection)
     rows = [
         dict(row)
         for row in conn.execute(
             f"""
-        WITH selected AS (SELECT *, ({where}) AS in_period FROM current_observations)
+        WITH selected AS (SELECT *, ({where}) AS in_period FROM {source})
         SELECT species_key, COUNT(CASE WHEN in_period THEN 1 END) AS observation_count,
             COUNT(CASE WHEN in_period AND origin = 'human' THEN 1 END) AS human_count,
             COUNT(CASE WHEN in_period AND origin = 'automatic' THEN 1 END) AS automatic_count,

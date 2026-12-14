@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core.events import build_bird_events
 from utils.db import closing_connection
+from utils.db.browse import DAY, begin_browse, browse_source
 from utils.db.detections import fetch_observation_page, hydrate_observations
 from utils.db.observations import selection_sql
 
@@ -45,11 +46,25 @@ def grouped_review(
         else " AND active AND NOT answered AND NOT admitted"
     )
     with closing_connection() as conn:
-        conn.execute("BEGIN")
+        begin_browse(conn)
+        source = browse_source(conn)
+        counts = {}
+        if not answered:
+            counts = {
+                f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}": count
+                for stamp, count in conn.execute(
+                    f"SELECT {DAY}, COUNT(*) FROM {source} WHERE {where} GROUP BY {DAY} ORDER BY 1 DESC",
+                    params,
+                )
+            }
+            if day != "all":
+                target = next(iter(counts), "") if day == "latest" else day
+                where += f" AND {DAY} = ?"
+                params.append(target.replace("-", ""))
         rows = [
             dict(row)
             for row in conn.execute(
-                "SELECT * FROM current_observations WHERE "
+                f"SELECT * FROM {source} WHERE "
                 + where
                 + " ORDER BY timestamp DESC, object_key",
                 params,
@@ -90,6 +105,8 @@ def grouped_review(
             stamp = str(row["timestamp"]).replace("-", "")
             row["day"] = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}"
             days[row["day"]] = days.get(row["day"], 0) + 1
+        if not answered:
+            days = counts
         selected_day = next(iter(days), "") if day == "latest" else day
         selected = [
             row for row in rows if selected_day == "all" or row["day"] == selected_day
@@ -135,7 +152,7 @@ def grouped_review(
             "groups": groups,
             "days": days,
             "selected_day": selected_day,
-            "total_items": len(rows),
+            "total_items": sum(days.values()),
             "day_items": len(selected),
             "page": page,
             "page_count": page_count,

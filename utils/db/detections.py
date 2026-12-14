@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from utils.cover_selection import cover_order_sql
+from utils.db.browse import browse_source
 from utils.db.observations import (
     fact_sql,
     identity_sql,
@@ -1458,7 +1459,7 @@ def fetch_observation_page(
         )
     total = int(
         conn.execute(
-            "SELECT COUNT(*) FROM current_observations WHERE " + where, params
+            f"SELECT COUNT(*) FROM {browse_source(conn)} WHERE " + where, params
         ).fetchone()[0]
     )
     per_page = max(1, min(int(per_page), 100))
@@ -1466,7 +1467,7 @@ def fetch_observation_page(
     rows = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM current_observations WHERE "
+            f"SELECT * FROM {browse_source(conn)} WHERE "
             + where
             + " ORDER BY (warning IS NOT NULL) DESC, timestamp DESC, COALESCE(detection_id, -manual_object_id) DESC, object_key LIMIT ? OFFSET ?",
             [*params, per_page, (page - 1) * per_page],
@@ -1501,7 +1502,7 @@ def fetch_favorite_species(conn: sqlite3.Connection) -> list[str]:
     return [
         str(row[0])
         for row in conn.execute(
-            "SELECT DISTINCT species_key FROM current_observations WHERE " + _STARRED
+            f"SELECT DISTINCT species_key FROM {browse_source(conn)} WHERE " + _STARRED
         )
     ]
 
@@ -1528,7 +1529,7 @@ def fetch_favorites_page(
         params.append(species)
     total = int(
         conn.execute(
-            "SELECT COUNT(*) FROM current_observations WHERE " + where, params
+            f"SELECT COUNT(*) FROM {browse_source(conn)} WHERE " + where, params
         ).fetchone()[0]
     )
     per_page = max(1, min(int(per_page), 100))
@@ -1547,7 +1548,7 @@ def fetch_favorites_page(
         rows = conn.execute(
             f"""
             WITH ranks(ranked_species, position) AS (VALUES {ranks})
-            SELECT o.* FROM current_observations o
+            SELECT o.* FROM {browse_source(conn)} o
             LEFT JOIN ranks ON ranked_species = o.species_key
             WHERE {where}
             ORDER BY COALESCE(position, ?), {newest} LIMIT ? OFFSET ?
@@ -1556,7 +1557,7 @@ def fetch_favorites_page(
         )
     else:
         rows = conn.execute(
-            f"SELECT * FROM current_observations WHERE {where} "
+            f"SELECT * FROM {browse_source(conn)} WHERE {where} "
             f"ORDER BY {newest} LIMIT ? OFFSET ?",
             [*params, *window],
         )
@@ -1605,39 +1606,42 @@ def fetch_species_covers(
     selection: dict[str, str] | None = None,
     rotate_favorites: bool = False,
 ) -> list[dict]:
-    summaries = {row["species_key"]: row for row in species_summaries(conn, selection)}
+    source = browse_source(conn)
+    summaries = {
+        row["species_key"]: row
+        for row in species_summaries(conn, selection, source=source)
+    }
     order = cover_order_sql(rotate_favorites=rotate_favorites)
     where, params = selection_sql(selection)
-    rows = [
-        dict(row)
-        for row in conn.execute(
-            f"""
-        WITH selected AS (
-            SELECT *, ({where}) AS in_period FROM current_observations
-            WHERE species_key != 'Unknown_species' OR unknown_bird
-        ), candidates AS (
-            SELECT *, MAX(in_period) OVER (PARTITION BY species_key) AS has_period
-            FROM selected
-        ), ranked AS (SELECT *, ROW_NUMBER() OVER (
-            PARTITION BY species_key ORDER BY {order}, object_key
-        ) AS rn FROM candidates WHERE in_period = has_period)
-        SELECT * FROM ranked WHERE rn = 1
-    """,
-            params,
-        )
-    ]
+    unknown_count = conn.execute(
+        f"SELECT COUNT(*) FROM {source} WHERE unknown_bird AND {where}", params
+    ).fetchone()[0]
+    keys = list(summaries)
+    if unknown_count:
+        keys.append(UNKNOWN_SPECIES_KEY)
+    rows = []
+    for key in keys:
+        unknown = key == UNKNOWN_SPECIES_KEY
+        period = unknown or summaries[key]["observation_count"] > 0
+        predicate = "unknown_bird" if unknown else "species_key = ?"
+        values = [] if unknown else [key]
+        if period:
+            predicate += f" AND {where}"
+            values.extend(params)
+        row = conn.execute(
+            f"SELECT * FROM {source} WHERE {predicate} ORDER BY {order}, object_key LIMIT 1",
+            values,
+        ).fetchone()
+        if row:
+            rows.append(dict(row))
     result = []
     for row in hydrate_observations(conn, rows):
         if row["species_key"] in summaries:
             row.update(summaries[row["species_key"]])
             result.append(row)
         elif row["species_key"] == UNKNOWN_SPECIES_KEY:
-            _, total, _ = fetch_observation_page(
-                conn, species=UNKNOWN_SPECIES_KEY, selection=selection, per_page=1
-            )
-            if total:
-                row["observation_count"] = total
-                result.append(row)
+            row["observation_count"] = unknown_count
+            result.append(row)
     return result
 
 

@@ -229,3 +229,40 @@ def test_days_are_paged_with_current_review_aggregates(
         decision_state="confirmed",
     )
     assert fetch_gallery_days(conn, page=2)[0][-1]["date_key"] == "2025-12-31"
+
+
+def test_browse_index_tracks_capture_correction_answer_and_delete(
+    conn: sqlite3.Connection,
+) -> None:
+    from utils.db.browse import begin_browse, browse_source
+
+    def snapshot() -> list[tuple]:
+        conn.commit()
+        begin_browse(conn)
+        assert browse_source(conn) == "browse_rows"
+        rows = [
+            tuple(row)
+            for row in conn.execute(
+                "SELECT species_key, answered FROM browse_rows ORDER BY detection_id"
+            )
+        ]
+        conn.commit()
+        return rows
+
+    assert snapshot() == []
+    detection = seed(conn, 1)
+    assert snapshot() == [("Parus_major", 0)]
+    filename = "20260101_120000_1.jpg"
+    provenance = LabelProvenance(
+        "synthetic", "test", "normal_correction", "watchmybirds_ui"
+    )
+    record_human_answer(
+        conn,
+        HumanAnswer(
+            filename, detection, species_identity="corrected", species_key="Pica_pica"
+        ),
+        provenance,
+    )
+    assert snapshot() == [("Pica_pica", 1)]
+    conn.execute("DELETE FROM detections WHERE detection_id=?", (detection,))
+    assert snapshot() == []
