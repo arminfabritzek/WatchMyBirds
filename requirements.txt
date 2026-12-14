@@ -1,7 +1,7 @@
 ai-edge-litert==2.4.1
 astral==3.2
 flask==3.1.3
-flask-compress==1.25
+flask-compress==1.26
 ifaddr==0.2.0
 numpy==2.5.5
 onnxruntime==1.31.0
