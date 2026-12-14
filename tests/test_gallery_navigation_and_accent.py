@@ -15,13 +15,13 @@ from utils.path_manager import PathManager
 @pytest.mark.parametrize(
     ("width", "theme", "accent"),
     [
-        (390, "dark", "#ffae80"),
-        (820, "light", "#a13d12"),
-        (1024, "dark", "#ffae80"),
-        (1440, "light", "#a13d12"),
+        (390, "dark", "#6fe6ba"),
+        (820, "light", "#006650"),
+        (1024, "dark", "#6fe6ba"),
+        (1440, "light", "#006650"),
     ],
 )
-def test_copper_gallery_navigation(
+def test_gallery_navigation_and_accent(
     local_db_app: Flask, width: int, theme: str, accent: str
 ) -> None:
     paths = PathManager(str(get_config()["OUTPUT_DIR"]))

@@ -10,7 +10,7 @@ sections when linking to a rule. Architecture and data invariants still apply.
   Use local versioned assets, including htmx for incremental improvements.
   Pass the session CSRF header to mutating requests. No CDN or runtime build.
 - Design for a phone first. Check touch, keyboard, desktop, Light and Dark.
-  Use the shared copper action tokens, visible focus, pressed and pending
+  Use the shared action tokens from the current palette, visible focus, pressed and pending
   states. Pair color with a link underline, border, icon or action label.
   Keep destructive actions distinct. Aim for 44px targets with the documented
   compact toolbox exceptions. Respect reduced motion and safe areas.

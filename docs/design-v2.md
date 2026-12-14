@@ -1,4 +1,4 @@
-# WatchMyBirds design v2 · Copper
+# WatchMyBirds design v2 · Forest
 
 [Compare the three gallery previews](design-v2.html) locally. Switch between
 Light and Dark, select a palette to view it at full width, and open a photo.
@@ -18,7 +18,7 @@ Filled buttons reverse foreground and background.
 | B · Lake | #1854AB | 6.68:1 | #94C7FF | 8.27:1 |
 | C · Copper | #A13D12 | 6.06:1 | #FFAE80 | 8.09:1 |
 
-Option C was selected on 14 December 2026. Reserve copper for navigation and
+Option A replaced Copper on 14 December 2026. Use Forest for navigation and
 ordinary actions. Destructive controls keep a distinct red outline and label.
 
 ## Phone first
