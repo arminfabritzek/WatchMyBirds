@@ -68,7 +68,10 @@ for shared transformations. Legacy deviations are not permission to add more.
   use the checked path described in ARCHITECTURE.md for untrusted filenames.
 - Hard deletion attempts file removal before DB removal. Missing files must
   not abort DB cleanup. See ARCHITECTURE.md for known persistence gaps.
-- Use Flask/Jinja2 for new UI. SPA migration, a server DB, cloud primary storage,
+- Use server-rendered Flask/Jinja. htmx and vendored unbuilt JavaScript are
+  allowed. No Node at runtime or in the updater. Check phone first, then desktop,
+  in Light and Dark. Keep dependencies local and versioned for offline stations.
+- SPA migration, a server DB, cloud primary storage,
   and reintroducing Dash are out of scope without an explicit request.
 - General blank-canvas annotation is out of scope. Existing `Add missing bird`
   on a stored image with an available original is the explicit exception
@@ -121,7 +124,7 @@ deletion, and auth changes; tests belong in `tests/`.
 ## Completion
 
 Review the final diff and fix check failures caused by the change. For UI changes,
-inspect affected flows in a browser at desktop/narrow widths and in Light/Dark;
+inspect affected flows in a browser at phone and desktop widths and in Light/Dark;
 report unavailable visual verification explicitly. A template test is insufficient.
 
 Report what changed, affected invariants, checks/results, and remaining limitations.
