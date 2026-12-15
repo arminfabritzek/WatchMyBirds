@@ -44,6 +44,25 @@ weakening a rule. Rule demotions require the rationale, test update, and version
 bump described in INVARIANTS.md. Update UI_STANDARD.md in the same change when
 a shared UI rule changes.
 
+## Build for every station
+
+WatchMyBirds runs at many stations worldwide, set up by people we never meet.
+Every feature, rule, and threshold must work there automatically. A station
+knows its GPS coordinate and its own history (detections, answers, favorites,
+corrections) and nothing else.
+
+- Species lists come only from the geographic model (BirdNET occurrence for the
+  station's coordinate and date) or from the station's own history. Do not
+  hard-code species, genus groups, regions, or countries in logic.
+- A problem seen at one station gets a general rule ("pairs a station often
+  confuses, from its own corrections"), not a fix for that species or station.
+- Thresholds are global constants with a written rationale. One station's data
+  is a sanity check, not tuning; check that the result holds across a range.
+- Cover a new station without history, a station without a coordinate, and a
+  station on another continent in tests.
+- Curated assets (for example reference photos) may cover only some species;
+  everything else needs an automatic fallback that still works.
+
 ## Contracts to preserve
 
 The full import policy, exceptions, and required module list live in
