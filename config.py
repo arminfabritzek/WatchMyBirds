@@ -244,8 +244,9 @@ DEFAULTS = {
     "BEST_ORIGINALS_PER_SPECIES": 50,
     # Nightly thinning keeps the best photos of each visit and day and
     # removes the rest, files and rows; statistics keep the removed counts.
-    # Off until the owner switches it on; that stamps THINNING_ENABLED_AT,
-    # and only captures after the stamp are ever thinned.
+    # A new database saves it on at creation (utils/db/connection.py); an
+    # existing one stays off until the owner switches it on. Either way
+    # THINNING_ENABLED_AT is stamped and only later captures are thinned.
     "THINNING_ENABLED": False,
     "THINNING_ENABLED_AT": None,
     "THINNING_PER_VISIT": 10,

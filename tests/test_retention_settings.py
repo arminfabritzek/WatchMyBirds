@@ -406,3 +406,38 @@ def test_reserve_increase_requires_known_free_space(
     valid, errors = validate_runtime_updates({"MIN_FREE_SPACE_GB": 10})
     assert not valid and "unavailable" in errors["MIN_FREE_SPACE_GB"]
     assert not validate_runtime_updates({"MIN_FREE_SPACE_GB": 0.25})[1]
+
+
+@pytest.mark.parametrize(
+    ("existing", "stored", "expected"),
+    [
+        (False, None, True),
+        (True, None, False),
+        (False, False, False),
+        (True, True, True),
+    ],
+)
+def test_thinning_starts_on_only_for_new_stations(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    existing: bool,
+    stored: bool | None,
+    expected: bool,
+) -> None:
+    output = _reset_test_config(monkeypatch, tmp_path)
+    if existing:
+        sqlite3.connect(output / "images.db").close()
+    if stored is not None:
+        save_settings_yaml({"THINNING_ENABLED": stored}, str(output))
+    with connection.closing_connection():
+        pass
+    saved = load_settings_yaml(str(output))
+    assert bool(saved.get("THINNING_ENABLED")) is expected
+    if stored is None:
+        assert get_config()["THINNING_ENABLED"] is expected
+    # Only the new-station default stamps; an owner's own choice is untouched.
+    assert bool(saved.get("THINNING_ENABLED_AT")) is (not existing and stored is None)
+    connection._schema_initialized_paths.clear()
+    with connection.closing_connection():
+        pass
+    assert load_settings_yaml(str(output)) == saved

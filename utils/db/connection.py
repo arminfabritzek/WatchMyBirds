@@ -510,6 +510,9 @@ def _init_schema(
         _initialize_training_keep_default(
             conn, existing_installation=existing_installation
         )
+        _initialize_photo_thinning_default(
+            conn, existing_installation=existing_installation
+        )
     except Exception:
         import logging
 
@@ -568,6 +571,40 @@ def _initialize_training_keep_default(
             "INSERT INTO _migration_state VALUES (?,?)",
             (marker, datetime.now(UTC).isoformat()),
         )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _initialize_photo_thinning_default(
+    conn: sqlite3.Connection, *, existing_installation: bool
+) -> None:
+    """New stations thin from their first night; existing ones keep their choice.
+
+    Switching thinning on for an existing station would delete photos its
+    owner never chose to lose, so only a new database gets it on, stamped now.
+    """
+    from datetime import UTC, datetime
+
+    from utils.settings import load_settings_yaml, save_settings_yaml
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        marker = "photo_thinning_default_v1"
+        if conn.execute(
+            "SELECT 1 FROM _migration_state WHERE key=?", (marker,)
+        ).fetchone():
+            conn.rollback()
+            return
+        cfg = get_config()
+        stamp = datetime.now(UTC).isoformat()
+        settings = load_settings_yaml(str(cfg["OUTPUT_DIR"]))
+        if not existing_installation and "THINNING_ENABLED" not in settings:
+            defaults = {"THINNING_ENABLED": True, "THINNING_ENABLED_AT": stamp}
+            save_settings_yaml({**settings, **defaults}, str(cfg["OUTPUT_DIR"]))
+            cfg.update(defaults)
+        conn.execute("INSERT INTO _migration_state VALUES (?,?)", (marker, stamp))
         conn.commit()
     except Exception:
         conn.rollback()

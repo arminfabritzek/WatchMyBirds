@@ -295,7 +295,7 @@ before choosing it for shared hardware.
 | `ORIGINAL_PHOTO_DAYS` | `30` | Days a bird original is kept, 7–3650; a stored value above the range is held at 3650. Previews with `delete_all` expire after 180 days or this number, whichever is larger. |
 | `KEEP_ANSWERED_PHOTOS_FOR_TRAINING` | On for existing databases; off for new databases | On holds answered photos until their export is confirmed. Off lets them expire like other bird photos; answers and rows stay, previews follow `OLD_BIRD_PHOTOS`. A database merge from a backup turns it on again so restored answers are not deleted. Only a clear on or off is accepted; an unclear stored value keeps photos. |
 | `MIN_FREE_SPACE_GB` | `0.25` | Free space to keep, 0.25–1000 GiB. Below it, unprotected photos are removed early and saving pauses if that is not enough. Settings accepts increases only when current free space covers the new reserve plus capture headroom; keeping or lowering a stored value is always accepted. A value written by hand into settings.yaml is not checked. Export preparation respects the same reserve. |
-| `THINNING_ENABLED` | Off | Nightly thinning of camera photos, separate from `AUTOMATIC_DELETION_ENABLED`. Every off-to-on change stamps `THINNING_ENABLED_AT`; only photos captured after the latest stamp are thinned. Without a stamp nothing is thinned, so setting it on in settings.yaml or the environment alone has no effect. |
+| `THINNING_ENABLED` | On for new databases; off for existing databases | Nightly thinning of camera photos, separate from `AUTOMATIC_DELETION_ENABLED`. Every off-to-on change stamps `THINNING_ENABLED_AT`; only photos captured after the latest stamp are thinned. Without a stamp nothing is thinned, so setting it on in settings.yaml or the environment alone has no effect. |
 | `THINNING_PER_VISIT` | `10` | Photos one species visit keeps, 1–1000. A stored value above the range is held at 1000. A visit uses the species event profile in `core/event_intelligence.py` (it ends after a 10–30 minute pause or 20–60 minutes, depending on the species), the same grouping as gallery events. |
 | `THINNING_PER_DAY` | `100` | Photos one species keeps per capture day, 1–100000; Settings requires at least `THINNING_PER_VISIT`. A species keeps at most `THINNING_PER_VISIT` × its visits that day, so this cap only matters on days with many visits. A stored value above the range is held at 100000. |
 | `BEST_ORIGINALS_PER_SPECIES` | `50` | Photos per species that keep their original and previews regardless of age, 0–1000; `0` turns the rule off. A stored value above the range is held at 1000. |
@@ -325,7 +325,11 @@ switching on again stamps anew, and earlier captures are never thinned.
 The database's existence is checked before schema initialization. Startup saves
 these defaults once; old retention keys in YAML are ignored.
 `KEEP_ANSWERED_PHOTOS_FOR_TRAINING` is saved the same way, once, unless
-settings.yaml already holds a value. On every off-to-on
+settings.yaml already holds a value. A new database also saves
+`THINNING_ENABLED` on with `THINNING_ENABLED_AT` set to that moment, once,
+unless settings.yaml already holds the switch; an existing database keeps it as
+it is, so an update never starts deleting photos its owner did not choose to
+lose. On every off-to-on
 transition, the app writes `AUTOMATIC_DELETION_ENABLED_AT` alongside the switch.
 This timestamp is internal, not an editable runtime key. Saving an already-on
 switch preserves its date. Open cases and model non-birds expire no earlier than

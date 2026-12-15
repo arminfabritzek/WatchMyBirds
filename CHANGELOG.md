@@ -9,8 +9,9 @@
   species and day (100); the rest are deleted with their records. Places are
   shared over the whole day, so an early-morning crowd cannot use them up.
   Statistics keep counting every observation. It has its own switch in
-  **Settings → Storage Retention**, starts off, and only applies to photos taken
-  after you switch it on. Photos still open in Review are never thinned.
+  **Settings → Storage Retention**. New stations start with it on; existing
+  stations start off, and it only applies to photos taken after it is switched
+  on. Photos still open in Review are never thinned.
 
 - The **Gallery** shows one month at a time. A timeline lists every year and
   month with photos, **Jump to…** and **Go to date** open any day directly, and

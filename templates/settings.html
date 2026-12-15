@@ -2365,7 +2365,7 @@
                     <option value="true" {% if payload['THINNING_ENABLED'].value %}selected{% endif %}>On</option>
                     <option value="false" {% if not payload['THINNING_ENABLED'].value %}selected{% endif %}>Off</option>
                 </select>
-                <p class="settings-field__help">Separate from Automatic deletion. Each night, completed days keep only the best camera photos of every visit and day; the rest are deleted with their records. Statistics keep counting the deleted observations. Off by default. Only photos captured after switching on are thinned; imports, favorites, answered photos, photos still open in Review, trash and the best originals of each species stay.</p>
+                <p class="settings-field__help">Separate from Automatic deletion. Each night, completed days keep only the best camera photos of every visit and day; the rest are deleted with their records. Statistics keep counting the deleted observations. Existing stations start off; new stations start on. Only photos captured after switching on are thinned; imports, favorites, answered photos, photos still open in Review, trash and the best originals of each species stay.</p>
             </div>
             <div class="settings-field">
                 <label class="settings-field__label" for="THINNING_PER_VISIT">Photos per visit</label>

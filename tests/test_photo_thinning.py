@@ -436,13 +436,14 @@ def test_status_reports_pending_removals(case: Case, monkeypatch):
 # --- settings -------------------------------------------------------------
 
 
-def test_thinning_starts_off_without_a_stamp(monkeypatch, tmp_path: Path):
+def test_existing_station_starts_off_without_a_stamp(monkeypatch, tmp_path: Path):
     from config import get_config
     from tests.labeling_helpers import _reset_test_config
     from utils.db import connection
     from utils.settings import load_settings_yaml
 
     output = _reset_test_config(monkeypatch, tmp_path)
+    sqlite3.connect(output / "images.db").close()
     with connection.closing_connection():
         pass
     saved = load_settings_yaml(str(output))
