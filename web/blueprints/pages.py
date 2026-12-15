@@ -9,7 +9,7 @@ from utils.deploy_info import read_build_metadata
 from utils.settings import mask_rtsp_url
 from web import view_helpers
 from web.blueprints.auth import login_required
-from web.services import db_service
+from web.services import db_service, photo_choice_service
 
 logger = get_logger(__name__)
 config = get_config()
@@ -154,6 +154,15 @@ def privacy_route():
     return render_template("privacy.html")
 
 
+def _photo_choice_status() -> dict | None:
+    # Settings is the recovery surface: never let this section break it.
+    try:
+        return photo_choice_service.get_status()
+    except Exception:
+        logger.exception("Photo-choice status unavailable")
+        return None
+
+
 @pages_bp.route("/settings", methods=["GET"])
 @login_required
 def settings_route():
@@ -183,6 +192,7 @@ def settings_route():
         system_keys=SYSTEM_KEYS_ORDER,
         labels=SETTING_LABELS,
         trash_count=trash_count,
+        photo_choice=_photo_choice_status(),
     )
 
 

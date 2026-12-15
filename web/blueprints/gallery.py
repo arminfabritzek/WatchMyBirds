@@ -30,6 +30,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 
@@ -43,6 +44,7 @@ from web.services import (
     gallery_service,
     human_label_service,
     image_download_service,
+    photo_choice_service,
     station_service,
 )
 
@@ -575,8 +577,16 @@ def favorites_route() -> Response | str:
     total_pages = math.ceil(total_items / PAGE_SIZE) or 1
     detections = _photo_tiles(rows)
     view_helpers.enrich_modal_review_states(detections)
+    # Only people who can star photos need to know what the stars teach.
+    preference = None
+    if session.get("authenticated"):
+        try:
+            preference = view_helpers.photo_choice_view()
+        except Exception:
+            logger.exception("Photo-choice status unavailable")
     return render_template(
         "favorites.html",
+        preference=preference,
         current_path="/favorites",
         detections=detections,
         species_options=[(key, names[key]) for key in by_name],
@@ -994,6 +1004,47 @@ def subgallery_route(date):
         image_width=IMAGE_WIDTH,
         focus_observation_id=focus_observation_id,
         focus_detection_id=focus_id_param,
+    )
+
+
+# Pages a photo-choice form may return to; anything else goes to Settings.
+_PHOTO_CHOICE_RETURN = {"/", "/favorites", "/settings"}
+
+
+def _photo_choice_redirect() -> Response:
+    target = request.form.get("next", "")
+    return redirect(target if target in _PHOTO_CHOICE_RETURN else "/settings")
+
+
+@login_required
+def photo_choice_standard_route() -> Response:
+    photo_choice_service.use_standard_choice()
+    return _photo_choice_redirect()
+
+
+@login_required
+def photo_choice_personal_route() -> Response:
+    photo_choice_service.use_personal_choice()
+    return _photo_choice_redirect()
+
+
+@login_required
+def photo_choice_dismiss_route() -> Response:
+    photo_choice_service.dismiss_notice()
+    return _photo_choice_redirect()
+
+
+for _path, _endpoint, _view in (
+    ("/photo-choice/standard", "photo_choice_standard", photo_choice_standard_route),
+    ("/photo-choice/personal", "photo_choice_personal", photo_choice_personal_route),
+    (
+        "/photo-choice/notice/dismiss",
+        "photo_choice_dismiss",
+        photo_choice_dismiss_route,
+    ),
+):
+    gallery_bp.add_url_rule(
+        _path, endpoint=_endpoint, view_func=_view, methods=["POST"]
     )
 
 

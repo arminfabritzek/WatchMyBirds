@@ -45,6 +45,30 @@
     {% endif %}
 </nav>
 
+{% if preference and preference.notice %}
+{% with notice=preference.notice, return_to='/favorites' %}{% include 'partials/photo_choice_notice.html' %}{% endwith %}
+{% elif preference %}
+<aside class="alert alert-info favorites-learning" role="status" aria-label="What your stars teach">
+    <p><strong>Your stars teach this station which photos you like.</strong>
+    {% if preference.phase == 'active' %}
+    Since {{ preference.since }} they guide which photos become covers, which ones nightly thinning keeps and which become AI picks.
+    {% if preference.top1_personal is not none and preference.top1_prompt is not none %}
+    On days it had not learned from, it put your favorite first on {{ (preference.top1_personal * 100)|round|int }}% of them, the standard choice on {{ (preference.top1_prompt * 100)|round|int }}%.
+    {% endif %}
+    {% elif preference.phase == 'standard' %}
+    You chose the standard choice, so they do not change which photos are picked. Your stars still count, and <a href="/settings#panelAI">Settings › Detection &amp; AI</a> turns your taste back on.
+    {% elif preference.phase == 'collecting' %}
+    Star the best photo of a species on a good day. From {{ preference.needed }} starred birds of a known species on, the station tests whether your stars choose covers and keep photos better than its standard choice.
+    {% else %}
+    After new stars the station tests whether they choose covers and keep photos better than its standard choice. Until they do so reliably, the standard choice stays. Stars on more different days help.
+    {% endif %}
+    </p>
+    {% if preference.phase == 'collecting' %}
+    <p class="favorites-learning__count">{{ preference.favorites }} of {{ preference.needed }} starred birds so far.</p>
+    {% endif %}
+</aside>
+{% endif %}
+
 {% if detections %}
 <div class="species-grid" id="favorites-grid">
     {% for det in detections %}

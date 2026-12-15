@@ -21,6 +21,11 @@ Design notes:
   re-runs are no-ops if all data is fresh.
 - Writes is_gallery_eligible for selected candidates; human favorites and
   rating_source are preserved.
+- Keeps each crop's OpenCLIP image features in photo_embeddings. The nightly
+  run (not the pre-Telegram bridge) also embeds older favorites and scored
+  photos, retrains the station's personal scorer (core/photo_preference.py)
+  and, while that scorer beats the prompt pair, writes its values into
+  aesthetic_score. The prompt-pair value always stays in clip_prompt_score.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from datetime import UTC, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from core import photo_preference
 from core.technical_storage import LOG_BACKUPS, LOG_FILE_BYTES
 
 # Redirect HF cache to a writable location BEFORE huggingface_hub gets
@@ -138,6 +144,12 @@ CLIP_MODEL_NAME = "ViT-B-32"
 CLIP_PRETRAINED = "laion2b_s34b_b79k"
 CLIP_PROMPT_POSITIVE = "a sharp, well-focused close-up portrait of a bird with its eye visible and its head turned toward the camera"
 CLIP_PROMPT_NEGATIVE = "a blurry or back-facing photo of a bird showing its back, tail, or the back of its head, with the eye hidden and the face turned away from the camera"
+# Stored with every embedding; features of another model are never mixed in.
+EMBEDDING_MODEL = f"{CLIP_MODEL_NAME}/{CLIP_PRETRAINED}"
+# Older crops embedded per nightly run (favorites and their comparison photos
+# first, then already scored photos). Bounds the extra CLIP work per night;
+# a large archive catches up over several nights after the upgrade.
+PREFERENCE_BACKFILL_LIMIT = 2000
 
 # Default paths. Precedence per knob: explicit WMB_* env var → derived
 # from the app's canonical OUTPUT_DIR (works on Pi systemd, NAS Docker
@@ -298,6 +310,26 @@ def write_score(conn: sqlite3.Connection, det_id: int, score: float, ts: str) ->
     )
 
 
+def write_scored(
+    conn: sqlite3.Connection,
+    det_id: int,
+    prompt_score: float,
+    vector,
+    scorer: photo_preference.Scorer | None,
+    ts: str,
+) -> None:
+    """Store a crop's features, its prompt value and its ranking value."""
+    photo_preference.store_embedding(
+        conn, det_id, EMBEDDING_MODEL, vector, prompt_score, now=ts
+    )
+    value, label = photo_preference.score_values(scorer, vector, prompt_score)
+    conn.execute(
+        "UPDATE detections SET aesthetic_score = ?, aesthetic_scorer = ?, "
+        "aesthetic_score_at = ? WHERE detection_id = ?",
+        (value, label, ts, int(det_id)),
+    )
+
+
 def apply_auto_favorites(conn: sqlite3.Connection, since: str, dry_run: bool) -> dict:
     """
     For each (species, day) bucket: pick the top N detections by aesthetic_score
@@ -360,7 +392,11 @@ def apply_auto_favorites(conn: sqlite3.Connection, since: str, dry_run: bool) ->
         AND d.od_class_name = 'bird'
         AND d.created_at >= ?
         AND d.aesthetic_score IS NOT NULL
-        AND d.aesthetic_score >= ?
+        -- The floor is calibrated on the prompt pair. It stays on that scale
+        -- when a personal scorer ranks the bucket.
+        AND COALESCE(d.clip_prompt_score,
+                     CASE WHEN COALESCE(d.aesthetic_scorer, 'prompt') = 'prompt'
+                          THEN d.aesthetic_score END) >= ?
         AND (d.decision_level IS NULL OR lower(d.decision_level) NOT IN ('reject', 'species_review'))
         {_NO_HUMAN_BIRD_ABSENCE}
         {species_clause}
@@ -440,10 +476,8 @@ def load_clip_model(device: str):
     return model, preprocess, text_features
 
 
-def score_image(
-    model, preprocess, text_features, image_path: Path, device: str
-) -> float:
-    """Returns probability that the image matches the positive prompt (0..1)."""
+def embed_image(model, preprocess, text_features, image_path: Path, device: str):
+    """One forward pass: (prompt probability 0..1, unit image embedding)."""
     import torch
     from PIL import Image
 
@@ -454,7 +488,23 @@ def score_image(
         img_feat = img_feat / img_feat.norm(dim=-1, keepdim=True)
         # 100 * cos-sim is standard CLIP scale; softmax over the two prompts.
         logits = (100.0 * img_feat @ text_features.T).softmax(dim=-1)
-    return float(logits[0, 0].item())
+    return float(logits[0, 0].item()), img_feat[0].float().cpu().numpy()
+
+
+def score_image(
+    model, preprocess, text_features, image_path: Path, device: str
+) -> float:
+    """Returns probability that the image matches the positive prompt (0..1)."""
+    return embed_image(model, preprocess, text_features, image_path, device)[0]
+
+
+def prompt_direction(text_features):
+    """The prompt pair as one direction: its logit is ``embedding @ direction``.
+
+    A softmax over two prompts equals the sigmoid of their logit difference.
+    """
+    features = text_features.float().cpu().numpy()
+    return 100.0 * (features[0] - features[1])
 
 
 def resolve_crop_path(thumbnail_path: str, image_filename: str) -> Path | None:
@@ -469,6 +519,113 @@ def resolve_crop_path(thumbnail_path: str, image_filename: str) -> Path | None:
     day_dir = f"{yyyymmdd[:4]}-{yyyymmdd[4:6]}-{yyyymmdd[6:8]}"
     p = CROPS_ROOT / day_dir / thumbnail_path
     return p if p.exists() else None
+
+
+# --- Personal scorer ---------------------------------------------------------
+
+
+def _backfill_limit(cli_value: int | None) -> int:
+    if cli_value is not None:
+        return max(0, int(cli_value))
+    try:
+        return max(
+            0,
+            int(
+                os.environ.get(
+                    "WMB_PREFERENCE_BACKFILL_LIMIT", str(PREFERENCE_BACKFILL_LIMIT)
+                )
+            ),
+        )
+    except ValueError:
+        return PREFERENCE_BACKFILL_LIMIT
+
+
+def run_personal_step(
+    conn: sqlite3.Connection,
+    get_clip,
+    *,
+    backfill_limit: int,
+    throttle_sec: float = 0.0,
+) -> str:
+    """Embed older crops, retrain when due and rescore. Returns the scorer label.
+
+    ``get_clip`` returns ``(model, preprocess, text_features, device)`` and is
+    called only when an image must be embedded or the scorer retrained.
+    """
+    log = logging.getLogger(__name__)
+    pruned = photo_preference.prune_orphan_embeddings(conn)
+    conn.commit()
+    backlog = photo_preference.embedding_backlog(conn, EMBEDDING_MODEL, backfill_limit)
+    embedded = missing = 0
+    t_start = time.time()
+    for index, det in enumerate(backlog, 1):
+        crop_path = resolve_crop_path(det["thumbnail_path"], det["image_filename"])
+        vector = None
+        if crop_path is not None:
+            model, preprocess, text_features, device = get_clip()
+            try:
+                prompt_score, vector = embed_image(
+                    model, preprocess, text_features, crop_path, device
+                )
+            except Exception as exc:
+                log.warning(f"embedding failed for det {det['detection_id']}: {exc!r}")
+        if vector is None:
+            photo_preference.store_missing(conn, det["detection_id"], EMBEDDING_MODEL)
+            missing += 1
+        else:
+            photo_preference.store_embedding(
+                conn,
+                det["detection_id"],
+                EMBEDDING_MODEL,
+                vector,
+                prompt_score,
+                keep_prompt_score=True,
+            )
+            embedded += 1
+        if index % 50 == 0:
+            conn.commit()
+            log.info(f"  features [{index}/{len(backlog)}] missing={missing}")
+        if throttle_sec > 0 and vector is not None:
+            time.sleep(throttle_sec)
+    conn.commit()
+    log.info(
+        f"Personal scorer: embedded {embedded} older crops, {missing} without a "
+        f"readable crop, removed {pruned} orphaned features "
+        f"in {time.time() - t_start:.1f}s"
+    )
+
+    result = photo_preference.update_scorer(
+        conn,
+        EMBEDDING_MODEL,
+        lambda: prompt_direction(get_clip()[2]),
+    )
+    conn.commit()
+    if result["trained"]:
+        log.info(
+            f"Personal scorer model {result['model_id']}: "
+            f"{'ACTIVE' if result['active'] else 'inactive'} - {result['reason']}"
+        )
+        if result["evaluation"]:
+            evaluation = result["evaluation"]
+            personal, prompt = evaluation["personal"], evaluation["prompt"]
+            log.info(
+                f"  held-out days: top-1 {personal['top1']:.0%} "
+                f"(prompt {prompt['top1']:.0%}), top-3 {personal['top3']:.0%} "
+                f"(prompt {prompt['top3']:.0%}), pair AUC "
+                f"{personal['pair_auc']:.3f} (prompt {prompt['pair_auc']:.3f}), "
+                f"{evaluation['groups']} species-days"
+            )
+    else:
+        log.info(f"Personal scorer not retrained: {result['reason']}")
+
+    applied = photo_preference.apply_current_scorer(conn, EMBEDDING_MODEL)
+    label = applied["label"]
+    log.info(
+        f"Ranking scorer {label}: rescored {applied['rescored']} photos, "
+        f"{applied['pending']} wait for features"
+        + ("; switched from the prompt pair tonight" if applied["switched"] else "")
+    )
+    return label
 
 
 # --- Main ------------------------------------------------------------------
@@ -547,6 +704,19 @@ def main_with_args(argv: list[str] | None = None) -> int:
         "(no throttling) — bumps to ~100 ms relieve CPU pressure on "
         "the live detector during pre-Telegram bridge runs. Env "
         "override: WMB_AESTHETIC_THROTTLE_MS.",
+    )
+    p.add_argument(
+        "--skip-personal",
+        action="store_true",
+        help="Do not embed older photos, retrain or switch the personal "
+        "scorer in this run. New scores still use the active scorer.",
+    )
+    p.add_argument(
+        "--backfill-limit",
+        type=int,
+        default=None,
+        help="Older crops to embed in this run (default "
+        f"{PREFERENCE_BACKFILL_LIMIT}; env WMB_PREFERENCE_BACKFILL_LIMIT).",
     )
     p.add_argument("--verbose", "-v", action="store_true")
     args = p.parse_args(argv)
@@ -640,6 +810,12 @@ def main_with_args(argv: list[str] | None = None) -> int:
     )  # 30s, in case detector pipeline holds locks
 
     try:
+        photo_preference.init_photo_preference_schema(conn)
+        conn.commit()
+        # New photos join the scale the stored scores already use; a switch
+        # happens only in the personal step below, for all photos at once.
+        scorer = photo_preference.applied_scorer(conn)
+        label_before = photo_preference.scorer_label(scorer)
         unscored = fetch_unscored_detections(
             conn,
             since=since,
@@ -661,8 +837,26 @@ def main_with_args(argv: list[str] | None = None) -> int:
             )
         else:
             log.info(f"Found {len(unscored)} detections needing aesthetic_score")
+        log.info(f"Ranking scorer tonight: {label_before}")
 
-        if not unscored:
+        # The personal scorer learns only in the full nightly run: not in the
+        # pre-Telegram bridge, smoke tests, single-species fixes or dry runs.
+        personal = not (
+            args.dry_run
+            or args.skip_personal
+            or args.per_species_cap is not None
+            or args.limit is not None
+            or args.species is not None
+        )
+        picks_stale = (
+            not args.skip_tagging
+            and not args.dry_run
+            and photo_preference.read_state(conn).get(
+                "picks_scorer", photo_preference.PROMPT_SCORER
+            )
+            != label_before
+        )
+        if not unscored and not personal and not picks_stale:
             log.info("Nothing to score; exiting.")
             return 0
 
@@ -670,7 +864,7 @@ def main_with_args(argv: list[str] | None = None) -> int:
         # detections so the post-score top-N recompute starts from a
         # clean slate. Without this, a previously eligible bad pick
         # would stay eligible until manually overridden.
-        if args.rescore and not args.dry_run:
+        if args.rescore and not args.dry_run and unscored:
             det_ids = [d["detection_id"] for d in unscored]
             placeholders = ",".join("?" * len(det_ids))
             conn.execute(
@@ -684,8 +878,14 @@ def main_with_args(argv: list[str] | None = None) -> int:
                 f"before re-scoring"
             )
 
-        device = pick_device()
-        model, preprocess, text_features = load_clip_model(device)
+        clip: dict[str, tuple] = {}
+
+        def get_clip() -> tuple:
+            """Load CLIP once per run, only when an image must be embedded."""
+            if "loaded" not in clip:
+                device = pick_device()
+                clip["loaded"] = (*load_clip_model(device), device)
+            return clip["loaded"]
 
         scored = 0
         skipped_missing = 0
@@ -701,15 +901,23 @@ def main_with_args(argv: list[str] | None = None) -> int:
                     )
                 continue
 
+            model, preprocess, text_features, device = get_clip()
             try:
-                score = score_image(model, preprocess, text_features, crop_path, device)
+                prompt_score, vector = embed_image(
+                    model, preprocess, text_features, crop_path, device
+                )
             except Exception as exc:
                 log.error(f"score failed for det {det['detection_id']}: {exc!r}")
                 continue
 
             if not args.dry_run:
-                write_score(
-                    conn, det["detection_id"], score, datetime.now(UTC).isoformat()
+                write_scored(
+                    conn,
+                    det["detection_id"],
+                    prompt_score,
+                    vector,
+                    scorer,
+                    datetime.now(UTC).isoformat(),
                 )
                 # Commit every 10 scores instead of 50: keeps each
                 # write-lock window short (~30 ms instead of ~150 ms),
@@ -744,11 +952,42 @@ def main_with_args(argv: list[str] | None = None) -> int:
             f"(skipped_missing={skipped_missing})"
         )
 
+        tagging_since = since
+        label_now = label_before
+        if personal:
+            label_now = run_personal_step(
+                conn,
+                get_clip,
+                backfill_limit=_backfill_limit(args.backfill_limit),
+                throttle_sec=throttle_sec,
+            )
+        picks_scorer = photo_preference.read_state(conn).get(
+            "picks_scorer", photo_preference.PROMPT_SCORER
+        )
+        retag_all = (
+            picks_scorer != label_now and not args.skip_tagging and not args.dry_run
+        )
+        if retag_all:
+            # AI picks outrank the score, so picks chosen on another scale
+            # would keep their covers. Choose them again for every day.
+            conn.execute(
+                "UPDATE detections SET is_gallery_eligible = 0 "
+                "WHERE is_gallery_eligible != 0"
+            )
+            conn.commit()
+            tagging_since = ""
+            log.info(
+                f"AI picks were chosen with {picks_scorer or 'nothing'}, scores "
+                f"now use {label_now}; choosing AI picks again for every day"
+            )
+
         # Tagging step: only after scores are committed.
         if not args.skip_tagging:
             tagging_stats = apply_auto_favorites(
-                conn, since=since, dry_run=args.dry_run
+                conn, since=tagging_since, dry_run=args.dry_run
             )
+            if retag_all:
+                photo_preference.write_state(conn, picks_scorer=label_now)
             if not args.dry_run:
                 conn.commit()
             log.info(
@@ -761,7 +1000,6 @@ def main_with_args(argv: list[str] | None = None) -> int:
             log.info("Tagging step skipped (--skip-tagging).")
 
         return 0
-
     finally:
         conn.close()
 

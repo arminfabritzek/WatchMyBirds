@@ -26,7 +26,7 @@ endpoint by name (there are no ``url_for("index")`` callers in the codebase).
 import random
 from datetime import datetime
 
-from flask import Blueprint, Response, current_app, g, render_template
+from flask import Blueprint, Response, current_app, g, render_template, session
 
 from config import get_config
 from core.gallery_core import today_figures
@@ -397,6 +397,13 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
     if archive_only:
         g.ticker_dashboard_stats = {}
 
+    photo_choice_notice = None
+    if not archive_only and session.get("authenticated"):
+        try:
+            photo_choice_notice = view_helpers.photo_choice_notice()
+        except Exception:
+            logger.exception("Photo-choice notice unavailable")
+
     return render_template(
         "partials/homepage_archive.html" if archive_only else "stream.html",
         title=title,
@@ -413,6 +420,7 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         best_species_modal_dets=best_species_modal_dets,
         favorite_strip=favorite_strip,
         best_species_preparing=best_species_preparing,
+        photo_choice_notice=photo_choice_notice,
     )
 
 

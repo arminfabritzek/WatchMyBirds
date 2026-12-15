@@ -1,0 +1,38 @@
+{# Announcement after the station switched to the owner's taste.
+   Expects `notice` (photo_choice_view()["notice"]) and `return_to` (a path
+   the photo-choice routes accept). Forms work without JavaScript. #}
+<aside class="alert alert-info photo-choice-notice" role="status" aria-labelledby="photoChoiceNoticeTitle">
+    <h2 class="photo-choice-notice__title" id="photoChoiceNoticeTitle">Your station learned from your stars</h2>
+    <p>Since {{ notice.since }} it chooses photos to your taste. Covers and AI picks follow now; nightly thinning keeps photos this way from the next night on.</p>
+    {% if notice.examples %}
+    <ul class="photo-choice-notice__examples" aria-label="Best photo before and now">
+        {% for example in notice.examples %}
+        <li class="photo-choice-notice__example">
+            <span class="photo-choice-notice__species">{{ example.name }}</span>
+            <span class="photo-choice-notice__pair">
+                <figure>
+                    <img src="{{ example.before }}" alt="{{ example.name }}, standard choice" loading="lazy" width="120" height="120">
+                    <figcaption>Before</figcaption>
+                </figure>
+                <figure>
+                    <img src="{{ example.after }}" alt="{{ example.name }}, your taste" loading="lazy" width="120" height="120">
+                    <figcaption>Now</figcaption>
+                </figure>
+            </span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <div class="photo-choice-notice__actions">
+        <form method="post" action="{{ url_for('gallery.photo_choice_standard') }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="next" value="{{ return_to }}">
+            <button type="submit" class="btn btn--secondary">Back to standard choice</button>
+        </form>
+        <form method="post" action="{{ url_for('gallery.photo_choice_dismiss') }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="next" value="{{ return_to }}">
+            <button type="submit" class="btn btn--outline-primary">Hide this notice</button>
+        </form>
+    </div>
+</aside>

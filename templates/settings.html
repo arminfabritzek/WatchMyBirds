@@ -1690,6 +1690,38 @@
                         title="Re-read the classifier registry from disk">Refresh</button>
             </div>
 
+            {% if photo_choice %}
+            <hr class="my-4">
+            <section class="photo-choice-settings" aria-labelledby="photoChoiceHeading">
+                <h3 class="h5" id="photoChoiceHeading">Photo choice from your favorites</h3>
+                {% set pc = photo_choice %}
+                <p class="settings-field__help" role="status">
+                    {% if pc.phase == 'active' %}
+                    Since {{ pc.since }} the station picks covers and AI picks, and thinning keeps photos, the way your stars taught it.
+                    {% elif pc.phase == 'standard' %}
+                    The station uses its standard choice and will not switch to your taste on its own. Your stars still count.
+                    {% elif pc.phase == 'collecting' %}
+                    The station learns from your stars. From {{ pc.needed }} starred birds of a known species on it tests whether they choose better than its standard choice; {{ pc.favorites }} so far. It switches on its own once they do.
+                    {% else %}
+                    The station tests after new stars whether they choose better than its standard choice, and switches on its own once they do.
+                    {% endif %}
+                </p>
+                {% if pc.phase == 'standard' %}
+                <div class="photo-choice-settings__action">
+                    <button type="submit" form="photoChoicePersonalForm" class="btn btn--secondary">Use my favorites again</button>
+                    <div class="settings-field__help">Takes effect in the next night if the test still shows your stars choose better.</div>
+                </div>
+                {% elif pc.phase == 'active' %}
+                <div class="photo-choice-settings__action">
+                    <button type="submit" form="photoChoiceStandardForm" class="btn btn--secondary">Back to standard choice</button>
+                    <div class="settings-field__help">Covers return at once; AI picks are chosen again in the next night. The station stays with the standard choice until you turn your taste back on.</div>
+                </div>
+                {% else %}
+                <button type="submit" form="photoChoiceStandardForm" class="btn btn--secondary">Always use the standard choice</button>
+                {% endif %}
+            </section>
+            {% endif %}
+
         </div>
     </div>
 
@@ -3687,6 +3719,17 @@
 <!-- Submit Button -->
 <button type="submit" class="btn btn--primary btn--lg btn--block mb-4" id="settingsSubmitBtn">Apply Settings</button>
 
+</form>
+
+{# Photo-choice buttons live in the Detection & AI panel, inside the settings
+   form; these standalone forms receive them through the form attribute. #}
+<form id="photoChoiceStandardForm" method="post" action="{{ url_for('gallery.photo_choice_standard') }}" hidden>
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="/settings">
+</form>
+<form id="photoChoicePersonalForm" method="post" action="{{ url_for('gallery.photo_choice_personal') }}" hidden>
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="/settings">
 </form>
 
 <!-- ╔══════════════════════════════════════════════╗

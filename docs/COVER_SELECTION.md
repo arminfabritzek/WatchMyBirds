@@ -19,7 +19,7 @@ matters when all earlier ones are equal.
 | 2 | `quality_gallery_ok` | 0 only if the value is exactly 0, else 1 | 1 (unscored counts as sharp) | Nightly sharpness job |
 | 3 | `ptz_origin` | 1 if `preset` or `manual_drive`, else 0 | 0 | Capture context of a PTZ camera |
 | 4 | `is_gallery_eligible` | 1 if non-zero, else 0 | 0 | Nightly aesthetic tagger ("AI pick") |
-| 5 | `aesthetic_score` | the number | -1.0 | Nightly aesthetic tagger |
+| 5 | `aesthetic_score` | the number | -1.0 | Nightly aesthetic tagger: the OpenCLIP prompt pair, or the station's [personal scorer](#personal-scorer) once it has passed its test |
 | 6 | `score` | the number | 0.0 | Detection/classification at capture |
 | 7 | `bbox_quality` | the number | 0.0 | Box-quality signal at capture |
 | 8 | `timestamp` | text, so the newest capture wins | empty text | Capture time of the photo |
@@ -47,9 +47,134 @@ Consequences of this order:
   the percentage set to 0, every scored crop gets 1. Unscored crops stay NULL.
 - **`is_gallery_eligible`** (`scripts/aesthetic_tag_nightly.py`): per species
   and day, the top `TOP_N_PER_SPECIES_PER_DAY` (3) confirmed detections by
-  `aesthetic_score` are set to 1, provided their score is at least
-  `MIN_SCORE_FOR_TAG` (0.10). The job never touches `is_favorite` and never
-  resets the flag on later runs, except for rows re-scored with `--rescore`.
+  `aesthetic_score` are set to 1, provided their prompt-pair value
+  (`clip_prompt_score`) is at least `MIN_SCORE_FOR_TAG` (0.10). The floor stays
+  on the prompt-pair scale even while the personal scorer ranks the bucket.
+  The job never touches `is_favorite` and never resets the flag on later runs,
+  except for rows re-scored with `--rescore` and after the ranking scorer
+  changes: then every AI pick is cleared and chosen again for every day, since
+  picks outrank the score and would otherwise keep the old scale's covers.
+- **`aesthetic_score`** (`scripts/aesthetic_tag_nightly.py`): see the next
+  section.
+
+### Personal scorer
+
+Each station learns from its own favorites which photos its owner likes
+(`core/photo_preference.py`). Nothing is shipped and nothing leaves the
+station.
+
+Data, all in `images.db`:
+
+- `photo_embeddings`: one OpenCLIP image embedding (ViT-B-32,
+  `laion2b_s34b_b79k`, the tagger's model) per crop, float16, about 1 KiB. It
+  is written in the same forward pass that computes the prompt-pair value.
+  An empty vector marks a crop that could not be read. Rows follow their
+  detection (`ON DELETE CASCADE`; orphans are also pruned nightly).
+- `detections.clip_prompt_score`: the prompt-pair probability. Rows scored
+  before this column existed keep it in `aesthetic_score` until a scorer
+  switch copies it over.
+- `detections.aesthetic_scorer`: who produced `aesthetic_score`: `prompt`,
+  `personal:<hash of the weights>`, or `pending` for a photo whose score was withdrawn
+  until its features exist. NULL counts as `prompt`.
+- `photo_preference_state`: the owner's choice (`auto` or `standard`), the
+  scorer whose values are stored (`applied`), when it took over
+  (`switched_at`), the announcement's examples and dismissal, and the scorer
+  the AI picks were chosen with (`picks_scorer`).
+- `photo_scorer_models`: every training with its counts, held-out metrics,
+  weights, decision and reason; the newest row decides.
+
+**Column decision.** The ranking keeps reading `aesthetic_score`; the personal
+scorer writes its value there instead of a new criterion. A new column in the
+shared order would also have to enter `current_observations` and the
+materialised `browse_v1` table with its cover index, which existing stations
+would have to rebuild. The prompt-pair value moves to `clip_prompt_score`,
+so falling back is one update, and `aesthetic_scorer` guarantees that one
+ranking never compares the two scales: before a switch every scored photo
+must have features, and a photo without features loses its score
+(`pending`) instead of keeping a value on the other scale.
+
+**Training data.** Positives are favorites (`is_favorite`) of detected birds
+of a known species. Comparisons are up to 20 other admitted photos of the
+same species and capture day (`current_observations.timestamp`, the local
+capture day), drawn in a fixed pseudo-random order. A species-day counts only
+with at least one favorite and one comparison. With photo thinning on, the
+comparisons are the photos thinning kept.
+
+**Method.** Within each species-day the mean feature vector is subtracted,
+which removes species, light and camera position. The favorite-minus-other
+mean difference, divided by each feature's variance, gives one direction in
+feature space: a closed-form linear discriminant without optimiser or tuning.
+Scaled to unit spread within a species-day, it is added to the prompt-pair
+direction at half weight (`PROMPT_WEIGHT`), which keeps the scorer close to
+today's behaviour while favorites are few. The stored value is
+`sigmoid(embedding · weights − center)`; only its order matters.
+
+**Test and threshold.** Capture days are split into five folds; each fold is
+scored by a scorer trained on the other four. For every held-out species-day
+the share of favorite/other pairs ranked correctly is computed for both
+scorers, and the per-group differences are averaged. The personal scorer
+takes over when
+
+1. at least 40 favorites, 30 species-days and 10 capture days take part, and
+2. the one-sided 95 % lower bound of the mean gain (mean − 1.645 × standard
+   error) is above 0.
+
+Once active it stays while the mean gain stays positive, so it does not
+switch back and forth on noise. The minimum counts come from subsampling one
+test station's favorites: with 20 favorites the learned direction ranked worse
+than the prompt pair (mean gain −0.025), around 40 it broke even (+0.006) and
+from 80 on it gained reliably (+0.024 at 80, +0.029 at 120). Below 40 the
+station therefore does not even test.
+
+Evidence: on one test station, 162 favorites against up to 20 same-species,
+same-day photos in 109 species-days, the method ranked a favorite first in
+32 % of species-days and among the first three in 60 % (prompt pair: 27 % and
+54 %; random: 11 % and 29 %); its correctly ranked pair share rose from 0.685
+to 0.724. The method and the prompt weight were chosen on
+these same groups, so these numbers are optimistic; each station's own
+held-out test decides.
+
+**Schedule.** The full nightly tagger run, never the pre-Telegram bridge,
+embeds up to `PREFERENCE_BACKFILL_LIMIT` (2,000) older crops per night:
+favorites and their comparisons first, then already scored photos. It then
+retrains when the favorites changed, at most weekly while a personal scorer
+is active (each retraining rewrites every scored photo and so refreshes the
+browse index), and checks a passed but waiting scorer every night. Finally
+it brings every scored photo onto the current scorer's scale. New photos are
+scored with the scorer whose values are stored (`applied`), so one run never
+mixes scales. Adding features to an already scored photo keeps its stored
+prompt-pair value: on a test station 5 % of older crops gave a different
+value today (other crop or tagger version), and the standard choice must not
+change because features were added.
+
+**Owner choice and announcement.** The switch to a personal scorer is
+automatic, but the owner can always go back:
+
+- On the night of a switch the run stores up to three examples: for the
+  busiest species, the best confirmed non-favorite by the prompt pair
+  (before) and by the new scorer (now). For seven days, until dismissed, the
+  homepage and **Favorites** show them to the signed-in owner with **Back to
+  standard choice** and **Hide this notice**. **Settings › Detection & AI**
+  carries the same button at any time.
+- **Back to standard choice** (`POST /photo-choice/standard`) copies every
+  `clip_prompt_score` back into `aesthetic_score` in one transaction, so
+  covers return at once. When a personal scorer had been applied it also
+  clears every AI pick; the next tagger run, the pre-Telegram bridge
+  included, chooses them again on the prompt scale. The choice stays
+  `standard` until the owner presses **Use my favorites again**
+  (`POST /photo-choice/personal`); the station never switches back on its
+  own, although it keeps training and testing.
+- Covers and AI picks follow a switch at once. Nightly thinning and the
+  best-originals protection, which delete photos, keep ranking by the prompt
+  pair (`PROMPT_SCALE_SQL`) until a later local day than `switched_at` and at
+  least 12 hours after it (`deletion_uses_stored_scores`), so the owner has a
+  day to go back before the new taste decides what is deleted. Until then
+  they also ignore AI picks, which the switch run has just chosen again with
+  the new scorer and which outrank the score.
+- AI picks are re-chosen from scratch after any scorer change, so picks that
+  older rules once set and never cleared do not come back (on a test
+  station 294 picks became 101, the same count the prompt pair gives when
+  choosing from scratch).
 
 ## Surfaces
 
@@ -104,4 +229,8 @@ complete ranking tuple is identical.
   use them.
 - No timestamp is stored when a favorite is set.
 - AI picks are never withdrawn automatically, so old AI picks keep their
-  advantage over newer photos indefinitely.
+  advantage over newer photos indefinitely, until the ranking scorer changes.
+- Crop upgrades and box corrections re-render a crop without updating its
+  `aesthetic_score` or stored features.
+- The AI-pick bucket uses the UTC day of `created_at`; the personal scorer
+  groups by the local capture day.

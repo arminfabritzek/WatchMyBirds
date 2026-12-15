@@ -4,6 +4,26 @@
 
 ### Added
 
+- **Your favorites teach the station.** Each night the station learns from
+  your starred photos which pictures you like, comparing every favorite with
+  other photos of the same species from the same day. Once you have starred
+  at least 40 birds and a test on days it has not learned from shows that it
+  finds your kind of photo better than the built-in choice, it picks covers,
+  AI picks and the photos that thinning keeps that way. Until then nothing
+  changes. Everything is learned and stays on the station. The
+  **Favorites** page shows how far it has got. The first nights after the
+  update prepare older photos in steps of 2,000.
+- **You decide whether your taste picks.** When the station switches to
+  your taste, the homepage and **Favorites** show for a week which photo
+  it picked before and which it picks now, for up to three species. **Back
+  to standard choice** there or in **Settings › Detection & AI** brings the
+  previous covers back at once and chooses the AI picks again, and the
+  station stays with the standard choice until you turn your taste back on.
+  Every change of choice picks AI picks afresh for all days, so older picks
+  that earlier versions never cleared disappear. Nightly thinning follows a new taste only from the
+  next night, so you have a day to go back before it decides which photos
+  are removed.
+
 - **Photo thinning** keeps busy feeders from filling the station. Each night,
   completed days keep the best camera photos of every visit (10) and of every
   species and day (100); the rest are deleted with their records. Places are

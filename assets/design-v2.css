@@ -304,6 +304,36 @@
     .photo-snap::before, .photo-snap::after { color: var(--action); font-weight: 650; }
     .gallery-modal:has(.is-editing,.wm-image-viewer--zoomed) .photo-snap { overflow: hidden; }
     .photo-position { font-size: .75rem; white-space: nowrap; padding: 0 .25rem; }
+    /* Learning from favorites: status on Favorites, switch announcement. */
+    .favorites-learning p, .photo-choice-notice p { margin: 0 0 var(--space-sm); }
+    .favorites-learning > :last-child, .photo-choice-notice > :last-child { margin-bottom: 0; }
+    .photo-choice-notice__title { font-size: 1.1rem; margin: 0 0 var(--space-sm); }
+    /* Phone: one column per species, Before above Now, so the notice stays
+       about one screen tall. Wider: the pairs side by side. */
+    .photo-choice-notice__examples {
+        list-style: none; padding: 0; margin: 0 0 var(--space-md);
+        display: grid; gap: var(--space-sm); grid-template-columns: repeat(3,minmax(0,1fr));
+    }
+    /* The subgrid keeps the photos of all species on one line when a long
+       name wraps. */
+    .photo-choice-notice__example { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: .25rem; }
+    .photo-choice-notice__species { display: block; font-size: .85rem; font-weight: 650; overflow-wrap: break-word; }
+    .photo-choice-notice__pair { display: grid; grid-template-columns: 1fr; gap: var(--space-sm); }
+    .photo-choice-notice__pair figure { margin: 0; }
+    .photo-choice-notice__pair img {
+        display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover;
+        border-radius: var(--radius-md); background: var(--color-surface);
+    }
+    .photo-choice-notice__pair figcaption { font-size: .8rem; color: var(--color-text-muted); margin-top: .2rem; }
+    .photo-choice-notice__actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+    .photo-choice-notice__actions .btn { min-height: 44px; }
+    .photo-choice-settings__action { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+    @media (min-width: 48rem) {
+        .photo-choice-notice__examples { gap: var(--space-md); grid-template-columns: repeat(auto-fit,minmax(15rem,1fr)); }
+        .photo-choice-notice__example { row-gap: .25rem; }
+        .photo-choice-notice__species { font-size: 1rem; }
+        .photo-choice-notice__pair { grid-template-columns: 1fr 1fr; }
+    }
     @media (min-width: 48rem) {
         .modal-fullscreen-md-down { margin: 1rem auto; max-width: min(1600px,100vw - 4rem); height: calc(100% - 2rem); }
         .modal-fullscreen-md-down .modal-content { border-radius: var(--radius-xl); }

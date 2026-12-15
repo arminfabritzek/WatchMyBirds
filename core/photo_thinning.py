@@ -40,6 +40,7 @@ from core.best_originals import best_original_keys, original_exists
 from core.deletion_plan import THINNED_RULE, _time, plan_deletions
 from core.event_intelligence import resolve_event_profile
 from core.human_label_core import get_or_create_labeling_installation_id
+from core.photo_preference import deletion_uses_stored_scores
 from core.retention_core import (
     _remove_rows,
     _settings_from_config,
@@ -132,6 +133,7 @@ def _day_photos(
     *,
     not_before: str,
     best_keys: frozenset[str],
+    stored_scores: bool = True,
 ) -> dict[str, _Photo]:
     start = day.strftime("%Y%m%d") + "_000000"
     end = (day + timedelta(days=1)).strftime("%Y%m%d") + "_000000"
@@ -152,7 +154,7 @@ def _day_photos(
         o.answered, o.has_current_answer, o.admitted, o.species_key,
         o.quality_gallery_ok,
         o.ptz_origin, o.is_gallery_eligible, o.aesthetic_score, o.score,
-        o.bbox_quality, d.sharpness_score
+        o.bbox_quality, d.sharpness_score, d.clip_prompt_score, d.aesthetic_scorer
         FROM current_observations o
         LEFT JOIN detections d ON d.detection_id = o.detection_id
         WHERE o.timestamp >= ? AND o.timestamp < ?
@@ -160,6 +162,13 @@ def _day_photos(
         (lower, end),
     ):
         row = dict(row)
+        if not stored_scores:
+            # Switch night of a personal scorer: rank by the prompt pair. The
+            # AI picks were all just chosen again with the new scorer and
+            # outrank the score, so they must not decide either.
+            row["is_gallery_eligible"] = 0
+            if (row["aesthetic_scorer"] or "prompt") != "prompt":
+                row["aesthetic_score"] = row["clip_prompt_score"]
         name = str(row["image_filename"])
         if row["source_type"] != CAMERA_SOURCE_TYPE:
             # Imports never take part, not even as protected photos.
@@ -271,8 +280,13 @@ def decide_day(
     settings: ThinningSettings,
     *,
     best_keys: frozenset[str],
+    stored_scores: bool = True,
 ) -> DayDecision:
-    """Decide one complete capture day without writing anything."""
+    """Decide one complete capture day without writing anything.
+
+    ``stored_scores=False`` ranks by the prompt pair instead of a personal
+    scorer that took over today (see ``deletion_uses_stored_scores``).
+    """
     if settings.enabled_at is None:
         raise ValueError("Thinning is off")
     photos = _day_photos(
@@ -280,6 +294,7 @@ def decide_day(
         day,
         not_before=local_stamp(settings.enabled_at),
         best_keys=best_keys,
+        stored_scores=stored_scores,
     )
     kept, visits = select_day(
         photos, per_visit=settings.per_visit, per_day=settings.per_day
@@ -378,6 +393,7 @@ def decide_pending_days(
         return []
     paths = PathManager(str(Path(output_dir).resolve()))
     best_keys = _best_keys(conn, settings, paths)
+    stored_scores = deletion_uses_stored_scores(conn, now)
     decisions = []
     for day in days:
         if stop_requested and stop_requested():
@@ -389,7 +405,9 @@ def decide_pending_days(
             ).fetchone():
                 conn.rollback()
                 continue
-            decision = decide_day(conn, day, thinning, best_keys=best_keys)
+            decision = decide_day(
+                conn, day, thinning, best_keys=best_keys, stored_scores=stored_scores
+            )
             _record_decision(conn, decision, thinning, now)
             conn.commit()
         except Exception:

@@ -17,7 +17,12 @@ from utils.species_names import (
     species_key_from_candidates,
 )
 from web.security import safe_log_value as _slv
-from web.services import db_service, gallery_service, human_label_service
+from web.services import (
+    db_service,
+    gallery_service,
+    human_label_service,
+    photo_choice_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -817,3 +822,22 @@ def build_station_review_events(groups: list[dict]) -> list[dict]:
             }
         )
     return events
+
+
+def _named_notice(notice: dict | None) -> dict | None:
+    if notice:
+        for example in notice["examples"]:
+            example["name"] = get_common_name(example["species"])
+    return notice
+
+
+def photo_choice_view() -> dict:
+    """Learning status plus the switch announcement, with species names."""
+    status = photo_choice_service.get_status()
+    status["notice"] = _named_notice(status.get("notice"))
+    return status
+
+
+def photo_choice_notice() -> dict | None:
+    """Only the switch announcement, with species names (homepage)."""
+    return _named_notice(photo_choice_service.get_notice())

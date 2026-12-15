@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -305,3 +307,202 @@ def test_an_empty_album_says_how_photos_get_there(
     assert tiles(body) == []
     assert "No favorite photos yet" in body
     assert 'name="species"' not in body
+
+
+LEARNING = re.compile(
+    r'<aside class="alert alert-info favorites-learning" role="status"[^>]*>(.*?)</aside>',
+    re.S,
+)
+
+
+def test_signed_in_owner_learns_why_stars_matter(
+    album: dict[str, int], owner: FlaskClient, visitor: FlaskClient
+) -> None:
+    notice = LEARNING.search(owner.get("/favorites").get_data(as_text=True))
+
+    assert notice is not None
+    text = " ".join(notice.group(1).split())
+    assert "Your stars teach this station which photos you like." in text
+    # The trashed star does not count; the three known species do.
+    assert "4 of 40 starred birds so far." in text
+    assert LEARNING.search(visitor.get("/favorites").get_data(as_text=True)) is None
+
+
+def test_notice_reports_an_active_personal_scorer(
+    album: dict[str, int], owner: FlaskClient
+) -> None:
+    # Long after the switch: the status line, not the switch announcement.
+    with closing_connection() as conn:
+        conn.execute(
+            """INSERT INTO photo_scorer_models (trained_at, embedding_model,
+                   fingerprint, favorites, groups, days, metrics_json, weights,
+                   center, passed, active, reason)
+               VALUES ('2026-12-10T03:00:00+00:00', 'm', 'f', 80, 60, 30,
+                       '{"personal": {"top1": 0.36}, "prompt": {"top1": 0.27}}',
+                       zeroblob(2048), 0, 1, 1, 'better')"""
+        )
+        conn.executemany(
+            "INSERT INTO photo_preference_state VALUES (?, ?, '2026-12-10')",
+            [("applied", "personal:abc"), ("switched_at", "2026-11-01T03:00:00+00:00")],
+        )
+        conn.commit()
+
+    text = " ".join(
+        LEARNING.search(owner.get("/favorites").get_data(as_text=True)).group(1).split()
+    )
+    assert "Since 2026-11-01 they guide which photos become covers" in text
+    assert "first on 36% of them, the standard choice on 27%" in text
+    assert "starred birds so far" not in text
+
+
+def switch_to_personal(album: dict[str, int], *, days_ago: int = 1) -> None:
+    switched = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
+    examples = [
+        {
+            "species": "Parus_major",
+            "before": album["tit_old"],
+            "after": album["tit_new"],
+        },
+        {"species": "Pica_pica", "before": album["magpie"], "after": 999999},
+    ]
+    with closing_connection() as conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO photo_preference_state VALUES (?, ?, ?)",
+            [
+                ("applied", "personal:abc", switched),
+                ("switched_at", switched, switched),
+                ("examples", json.dumps(examples), switched),
+                ("notice_dismissed_at", "", switched),
+            ],
+        )
+        conn.execute(
+            "UPDATE detections SET aesthetic_scorer = 'personal:abc', "
+            "aesthetic_score = 0.9, clip_prompt_score = 0.02, is_gallery_eligible = 1"
+        )
+        conn.commit()
+
+
+NOTICE = re.compile(
+    r'<aside class="alert alert-info photo-choice-notice".*?</aside>', re.S
+)
+
+
+def test_switch_announcement_shows_before_and_after_and_can_be_hidden(
+    album: dict[str, int], owner: FlaskClient, visitor: FlaskClient
+) -> None:
+    switch_to_personal(album)
+
+    for path in ("/favorites", "/"):
+        notice = NOTICE.search(owner.get(path).get_data(as_text=True))
+        assert notice is not None, path
+        html = notice.group(0)
+        assert "Your station learned from your stars" in html
+        # The magpie example lost its "after" photo and is skipped.
+        assert html.count('photo-choice-notice__example"') == 1
+        assert html.count("<img") == 2
+        assert "Back to standard choice" in html and "Hide this notice" in html
+        assert f'name="next" value="{path}"' in html
+    assert NOTICE.search(visitor.get("/favorites").get_data(as_text=True)) is None
+
+    with owner.session_transaction() as session:
+        token = session["_csrf_token"]
+    response = owner.post(
+        "/photo-choice/notice/dismiss", data={"_csrf_token": token, "next": "/"}
+    )
+    assert response.status_code == 302 and urlsplit(response.location).path == "/"
+    assert NOTICE.search(owner.get("/").get_data(as_text=True)) is None
+    assert NOTICE.search(owner.get("/favorites").get_data(as_text=True)) is None
+
+
+def test_announcement_ends_after_a_week(
+    album: dict[str, int], owner: FlaskClient
+) -> None:
+    switch_to_personal(album, days_ago=8)
+    assert NOTICE.search(owner.get("/favorites").get_data(as_text=True)) is None
+
+
+def test_back_to_standard_choice_is_immediate_and_sticks(
+    album: dict[str, int], owner: FlaskClient, visitor: FlaskClient
+) -> None:
+    switch_to_personal(album)
+    assert visitor.post("/photo-choice/standard").status_code == 403  # no CSRF
+    owner.get("/favorites")
+    with owner.session_transaction() as session:
+        token = session["_csrf_token"]
+    assert owner.post("/photo-choice/standard", data={}).status_code == 403
+
+    response = owner.post(
+        "/photo-choice/standard",
+        data={"_csrf_token": token, "next": "https://example.org/"},
+    )
+    assert response.status_code == 302
+    assert urlsplit(response.location).path == "/settings"
+    with closing_connection() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT aesthetic_score, aesthetic_scorer, is_gallery_eligible "
+            "FROM detections"
+        ).fetchall()
+        state = dict(conn.execute("SELECT key, value FROM photo_preference_state"))
+    assert [tuple(row) for row in rows] == [(0.02, "prompt", 0)]
+    assert state["choice"] == "standard" and state["applied"] == "prompt"
+
+    assert NOTICE.search(owner.get("/").get_data(as_text=True)) is None
+    settings = owner.get("/settings").get_data(as_text=True)
+    assert 'form="photoChoicePersonalForm"' in settings
+    assert "Use my favorites again" in settings
+    learning = LEARNING.search(owner.get("/favorites").get_data(as_text=True))
+    assert "You chose the standard choice" in learning.group(1)
+
+    owner.post(
+        "/photo-choice/personal", data={"_csrf_token": token, "next": "/settings"}
+    )
+    with closing_connection() as conn:
+        assert (
+            conn.execute(
+                "SELECT value FROM photo_preference_state WHERE key = 'choice'"
+            ).fetchone()[0]
+            == "auto"
+        )
+
+
+def test_settings_offer_the_standard_choice_while_learning(
+    album: dict[str, int], owner: FlaskClient
+) -> None:
+    body = owner.get("/settings").get_data(as_text=True)
+    assert "Photo choice from your favorites" in body
+    assert 'form="photoChoiceStandardForm"' in body
+    assert "Always use the standard choice" in body
+    assert re.search(
+        r'<form id="photoChoiceStandardForm"[^>]*action="/photo-choice/standard"', body
+    )
+
+
+def test_settings_still_open_when_the_photo_choice_fails(
+    album: dict[str, int], owner: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from web.services import photo_choice_service
+
+    def broken() -> dict:
+        raise RuntimeError("damaged table")
+
+    monkeypatch.setattr(photo_choice_service, "get_status", broken)
+    response = owner.get("/settings")
+    assert response.status_code == 200
+    assert "Photo choice from your favorites" not in response.get_data(as_text=True)
+
+
+def test_photo_choice_needs_a_sign_in(
+    album: dict[str, int], visitor: FlaskClient
+) -> None:
+    visitor.get("/favorites")
+    with visitor.session_transaction() as session:
+        token = session["_csrf_token"]
+    response = visitor.post("/photo-choice/standard", data={"_csrf_token": token})
+    assert response.status_code in (302, 401)
+    with closing_connection() as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM photo_preference_state WHERE key = 'choice'"
+            ).fetchone()[0]
+            == 0
+        )

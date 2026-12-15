@@ -172,6 +172,7 @@ def _run_tagger(
     since: str | None = None,
     throttle_ms: int | None = None,
     per_species_cap: int | None = None,
+    skip_personal: bool = False,
 ) -> int:
     """Fire scripts.aesthetic_tag_nightly.main_with_args() in this process.
 
@@ -219,6 +220,8 @@ def _run_tagger(
         argv += ["--throttle-ms", str(throttle_ms)]
     if per_species_cap is not None and per_species_cap > 0:
         argv += ["--per-species-cap", str(per_species_cap)]
+    if skip_personal:
+        argv.append("--skip-personal")
 
     _apply_cpu_friendliness_env()
 
@@ -356,6 +359,9 @@ def run_now(
             since=since,
             throttle_ms=throttle_ms,
             per_species_cap=per_species_cap,
+            # Embedding older photos and retraining belong to the night run,
+            # not to a daytime bridge that shares the CPU with detection.
+            skip_personal=True,
         )
         # Mark today as run too: the daily loop's duplicate guard should
         # not fire a second run a few hours later when we already

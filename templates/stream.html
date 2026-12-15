@@ -1566,6 +1566,12 @@
        LED ticker heartbeat in the global appbar. See
        templates/partials/led_ticker.html buildHeartbeatSegments(). #}
 
+    {% if photo_choice_notice %}
+    <div class="section section--stream-width">
+        {% with notice=photo_choice_notice, return_to='/' %}{% include 'partials/photo_choice_notice.html' %}{% endwith %}
+    </div>
+    {% endif %}
+
     {# ── Unified: Today's Visitors / Species Fallback ──────── #}
     <section class="section section--stream-width" id="last24hSummarySection">
 

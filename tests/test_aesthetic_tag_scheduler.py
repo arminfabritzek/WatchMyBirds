@@ -235,3 +235,27 @@ def test_run_tagger_nightly_path_omits_per_species_cap():
         "nightly _run_tagger must never pass --per-species-cap; "
         f"got argv={captured['argv']!r}"
     )
+
+
+def test_only_the_nightly_run_trains_the_personal_scorer():
+    """The bridge shares the CPU with live detection: it scores new photos
+    with the active scorer but never embeds the backlog or retrains."""
+    ats._last_run_date = None
+    ats._run_mutex = __import__("threading").Lock()
+    captured, fake_main = _capture_argv()
+
+    with patch("config.get_config", return_value={
+        "AESTHETIC_TAG_ENABLED": True,
+        "AESTHETIC_BRIDGE_PER_SPECIES_CAP": 0,
+    }), patch.object(ats, "_check_dependencies_available", return_value=True), \
+         patch("scripts.aesthetic_tag_nightly.main_with_args", fake_main), \
+         patch("web.services.compute_lease_service.get_compute_lease_service",
+               return_value=_patch_lease_passthrough()):
+        ats.run_now("test bridge", today_only=True)
+    assert "--skip-personal" in captured["argv"]
+
+    with patch("scripts.aesthetic_tag_nightly.main_with_args", fake_main), \
+         patch("web.services.compute_lease_service.get_compute_lease_service",
+               return_value=_patch_lease_passthrough()):
+        ats._run_tagger("daily @ 02:10")
+    assert "--skip-personal" not in (captured["argv"] or [])

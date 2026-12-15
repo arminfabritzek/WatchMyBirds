@@ -32,6 +32,7 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
     *   `manual_objects` / `manual_object_revisions`: Manually added birds and their revision history.
     *   `bird_add_requests`: Idempotent add-or-correct receipts; geometric matches require an explicit identity choice before writing.
     *   `station_event_reviews` / `station_event_review_members`: Unused legacy event assessments, retained without readers or writers.
+    *   `photo_embeddings` / `photo_scorer_models` / `photo_preference_state`: OpenCLIP crop features, the history of the station's personal photo scorer and the owner's choice about it (see `core/photo_preference.py`). The first two are derived data: removing them only makes the next nights embed and retrain again. `photo_preference_state` holds the owner's decision to keep the standard choice.
 
 ## 4. Key Modules and Responsibilities
 ### `utils/path_manager.py`
@@ -91,6 +92,13 @@ are not classifier samples. These summaries are not uploaded as telemetry.
 ### `utils/cover_selection.py`
 *   **MUST:** Be the single photo-quality order for every cover, gallery, report and notification pick. Surfaces may restrict candidates and add a tie-breaker, never reorder criteria. The exceptions are `rotate_favorites`, where the species page and gallery day covers draw a random favorite on each load, and the homepage Best of Species board: it draws its lead at random among favorites, or else among the sharpest person-confirmed photos, and ranks person-confirmed photos right after favorites, because it shows only species a person checked and an automatic photo of such a species can still be a misidentification. Every other surface keeps the order deterministic.
 *   **NOTE:** The order, its inputs and every surface are documented in [COVER_SELECTION.md](COVER_SELECTION.md); update it with any change to `_CRITERIA` or a cover query.
+
+### `core/photo_preference.py`
+*   **Responsibility:** The personal photo scorer. It learns, with numpy only, one direction in OpenCLIP feature space from the station's favorites against other photos of the same species and capture day, tests it on held-out capture days against the prompt pair, records every decision in `photo_scorer_models`, and rewrites `detections.aesthetic_score` when the active scorer changes.
+*   **Boundary:** CLIP stays in `scripts/aesthetic_tag_nightly.py`, which embeds crops in the same forward pass as the prompt-pair score and passes vectors and the prompt direction in. The module imports no model, web or Flask code; the scheduler needs no new H-01 exception.
+*   **Column decision:** `aesthetic_score` remains the one ranking column of the shared cover order. The prompt-pair value lives in `clip_prompt_score`, and `aesthetic_scorer` names the scorer behind each value, so a ranking never mixes the two scales. Adding a criterion instead would have changed `current_observations` and the materialised `browse_v1` index. Method, threshold and evidence: [COVER_SELECTION.md](COVER_SELECTION.md#personal-scorer).
+*   **Owner choice:** The owner can return to the prompt pair at any time and stays there until they turn the personal scorer back on; `web/services/photo_choice_service.py` is the web entry, and the routes live in `web/blueprints/gallery.py`. Deleting jobs (`core/photo_thinning.py`, `core/best_originals.py`) ask `deletion_uses_stored_scores()` and, until a later local day and at least 12 hours after a switch, rank by the prompt pair and ignore AI picks.
+*   **Cost:** A scorer switch or retraining updates every scored detection and therefore marks those images for the next browse-index refresh. An active scorer is retrained at most weekly.
 
 ### `utils/file_gc.py`
 *   **MUST:** Handle safe deletion of files and database records.
@@ -262,7 +270,8 @@ stamp, and images from other source types, never take part. The nightly
 stations that capture day and night. It starts only when tonight's `sharpness`
 and `aesthetic_tagger` jobs are idle after their daily fire or will not run (no
 night pause while `DAY_AND_NIGHT_CAPTURE` is on), and no tagger run holds its
-lock. A day
+lock. On the night a personal photo scorer took over, the ranking uses the
+prompt-pair value instead (`core/photo_preference.py`). A day
 is decided once, in one transaction: species visits follow the event profiles
 of `core/event_intelligence.py` and are split at the day boundary; places are
 shared round by round across visits, evenly over the day when a round has more

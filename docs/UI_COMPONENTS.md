@@ -1460,7 +1460,22 @@ and species answers continue through their normal controls.
     `Remove Selected from Favorites`. It asks first and names the consequence:
     photos without a star lose their protection from automatic deletion. A
     species that lost its last star falls back to all favorites instead of an
-    error.
+    error. Signed in, an `alert alert-info` notice with `role="status"` explains
+    that stars teach the station which photos the owner likes: while fewer
+    than 40 starred birds of a known species exist it shows the count; while
+    testing, that the standard choice stays until the stars choose reliably
+    better; once active, since when and the held-out top-1 rates of both
+    scorers; after **Back to standard choice**, that the stars no longer
+    change the picks and where to turn them back on. Visitors, who cannot
+    star, do not see it. For seven days after the station switched to the
+    owner's taste, until dismissed, the shared switch announcement
+    (`templates/partials/photo_choice_notice.html`, also on the homepage)
+    takes its place: up to three species, each with the photo the standard
+    choice picked before and the one picked now, and **Back to standard
+    choice** and **Hide this notice** as plain POST forms with a CSRF token.
+    On phones the species stand side by side with Before above Now; from
+    48rem each pair sits side by side. **Settings › Detection & AI** has a
+    "Photo choice from your favorites" section with the same switch.
 16. While Batch Edit is active, a click or tap on a tile selects it and never
     also opens the viewer; the tile toolbox keeps working. `Select all on this
     page` selects every tile of the current page and never more; it shows a

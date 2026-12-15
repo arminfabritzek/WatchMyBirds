@@ -33,7 +33,22 @@ def best_original_keys(
     """
     if limit <= 0:
         return frozenset()
-    order = cover_order_sql()
+    from core.photo_preference import PROMPT_SCALE_SQL, deletion_uses_stored_scores
+
+    # On the day a personal scorer took over, protection keeps the prompt
+    # pair's ranking so switching back can still save every photo. The AI
+    # picks were just chosen again with the new scorer, so they are ignored.
+    if deletion_uses_stored_scores(conn):
+        score, pick = "aesthetic_score", "is_gallery_eligible"
+    else:
+        score = (
+            "(SELECT {} FROM detections pd WHERE pd.detection_id = "
+            "current_observations.detection_id)".format(PROMPT_SCALE_SQL.format(t="pd"))
+        )
+        pick = "0"
+    order = cover_order_sql(
+        {"aesthetic_score": "ranking_aesthetic", "is_gallery_eligible": "ranking_pick"}
+    )
     ranked = f"""
         SELECT species_key, object_key, image_filename, place FROM (
             SELECT species_key, object_key, image_filename, ROW_NUMBER() OVER (
@@ -44,8 +59,11 @@ def best_original_keys(
                     PARTITION BY species_key, image_filename
                     ORDER BY {order}, object_key
                 ) AS place_on_photo
-                FROM current_observations
-                WHERE species_key != 'Unknown_species' AND original_present = 1
+                FROM (
+                    SELECT *, {score} AS ranking_aesthetic, {pick} AS ranking_pick
+                    FROM current_observations
+                    WHERE species_key != 'Unknown_species' AND original_present = 1
+                )
             )
             WHERE place_on_photo = 1
         )
