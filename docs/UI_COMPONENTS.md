@@ -1407,8 +1407,12 @@ and species answers continue through their normal controls.
     `settings-panel` / `settings-field` shells. It has one Automatic deletion
     switch and the Old bird photos choices Keep previews / Delete everything,
     followed by Keep original photos (days), Keep answered photos for training
-    (On / Off), Keep free (GB) and Best originals per species. All of them are
-    photo rules: saving one invalidates the preview. Keep free (GB) increases
+    (On / Off), Keep free (GB) and Best originals per species, then the separate
+    Thin out photos at night switch with Photos per visit and Photos per species
+    and day. All of them are photo rules. Saving one invalidates the preview,
+    except the two thinning limits, which only apply to days decided later.
+    The preview names the photos already listed for the next thinning run; it
+    does not forecast future thinning. Keep free (GB) increases
     must leave capture headroom above the new reserve. The save error names
     current free space and the maximum accepted limit. Unavailable free-space
     measurements prevent increases; keeping or lowering the limit stays possible.

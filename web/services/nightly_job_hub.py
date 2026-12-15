@@ -236,6 +236,30 @@ def _persist_runtime(rt: _JobRuntime) -> None:
         logger.exception("nightly_job_hub: failed to persist %r status", rt.job.name)
 
 
+def finished_for_tonight(name: str, *, night_pause_possible: bool = True) -> bool:
+    """Whether a job can no longer hold up work that depends on it today.
+
+    True when the job is not registered, is idle after its daily fire, waits
+    for a night pause that cannot come, or declines the daily loop (for
+    example missing optional dependencies).
+    """
+    with _registry_lock:
+        rt = _registry.get(name)
+    if rt is None:
+        return True
+    if rt.thread is not None and rt.thread.is_alive():
+        return False
+    if _last_fire_date.get(name) == datetime.now(tz=UTC).date().isoformat():
+        return True
+    if rt.job.requires_night_pause and not night_pause_possible:
+        return True
+    try:
+        return not rt.job.should_run_in_daily_loop()
+    except Exception:
+        logger.exception("nightly_job_hub: %r readiness check failed", name)
+        return True
+
+
 def run_now(name: str, reason: str = "manual trigger") -> dict[str, Any]:
     """Start the named job synchronously in a background thread.
 

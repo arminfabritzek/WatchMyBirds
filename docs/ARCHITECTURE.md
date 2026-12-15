@@ -5,7 +5,7 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
 
 ## 2. Core Architectural Invariants
 *   **Originals are Immutable:** After initial capture/import finalization (including initial EXIF), stored originals must not be overwritten or edited for review corrections. Initial ingestion may encode the incoming image; this is not a promise of byte identity with an uploaded source. Retention and explicit hard deletion are separate removal workflows.
-*   **Derivatives and Retention:** Optimized images and thumbnails can be regenerated only while their source remains available. `core/deletion_plan.py` decides which files and rows expire. Bird previews survive with Keep previews; Delete everything expires them later. Answers and admitted bird rows survive file expiry. Do not treat retained derivatives as disposable caches.
+*   **Derivatives and Retention:** Optimized images and thumbnails can be regenerated only while their source remains available. `core/deletion_plan.py` decides which files and rows expire. Bird previews survive with Keep previews; Delete everything expires them later. Answers and admitted bird rows survive file expiry. Nightly photo thinning (rule 8) is the exception: it removes unselected camera photos with their rows, after adding their observations to `observation_rollups`. Do not treat retained derivatives as disposable caches.
 *   **Database as Metadata Authority:** The SQLite database is the sole authority for metadata. It contains *NO* absolute filesystem paths, only filenames and relative references resolved dynamically.
 *   **PathManager as the storage-path API:** New storage-path construction SHOULD go through `utils.path_manager.PathManager`. This is specified as a SOFT invariant (`S-05` in `INVARIANTS.md`), not as a fact about the current codebase — some legacy call sites still build paths manually. New code must not add to that pile; refactors that remove a manual path are welcome.
 *   **`utils.image_ops` as the image-op API:** Shared image transformations (crop, pad) live in `utils.image_ops`. Same status as PathManager: required for new code, partial in legacy (`O-04` in `INVARIANTS.md` retired the "already-enforced" claim).
@@ -253,6 +253,38 @@ Setting changes serialize with that transaction. Export records have no foreign
 keys to images, detections or label subjects and survive their deletion. The
 unused legacy `training_exports` table is never explicitly written or altered;
 its existing detection cascade can remove rows when a detection is fully deleted.
+
+`core/photo_thinning.py` thins camera photos once a capture day is complete. It
+has its own switch and activation stamp (`THINNING_ENABLED`,
+`THINNING_ENABLED_AT`), independent of automatic deletion; captures before the
+stamp, and images from other source types, never take part. The nightly
+`photo_thinning` job does not wait for the night pause, so it also runs at
+stations that capture day and night. It starts only when tonight's `sharpness`
+and `aesthetic_tagger` jobs are idle after their daily fire or will not run (no
+night pause while `DAY_AND_NIGHT_CAPTURE` is on), and no tagger run holds its
+lock. A day
+is decided once, in one transaction: species visits follow the event profiles
+of `core/event_intelligence.py` and are split at the day boundary; places are
+shared round by round across visits, evenly over the day when a round has more
+visits than places; the result is recorded in `thinning_days`,
+`thinning_visits` and `thinning_candidates`, and the day is never regrouped,
+even after the limits change. Favorites, answered or manual photos, trash and
+the best originals count toward both limits and stay. Removal plans each listed
+photo afresh under `BEGIN IMMEDIATE` with the shared planner and a `thinned`
+set: unprotected admitted birds and open cases get rule 8, due now. A photo
+with any other decision leaves the list and stays. Files go first; then the
+photo's observations are added to `observation_rollups`, keyed by labeling
+installation ID, species, capture hour, classifier model (a missing model kept
+apart from an empty ID) and the admitted and unknown-bird flags; then the rows
+go, all in that transaction. Statistics read
+`counted_observations_sql(conn)` in `utils/db/observations.py`: live rows with
+weight 1 plus the rollup, which never holds a live row. Rollup rows are never
+active, answered or missing an original. A database merge keeps, per key, the
+larger of both counts, so repeating a merge never counts twice. Known gap:
+merging a backup taken before a thinning run brings the thinned photos back as
+live rows next to their rollup, so those observations count twice. SQLite reuses
+the freed pages; the database file stops growing but shrinks only after
+`VACUUM`.
 
 `core/training_export_jobs.py` prepares exports outside HTTP requests. One worker
 per output directory holds a process lock; a partial unique index permits one

@@ -13,6 +13,7 @@ from typing import Any
 from utils.cover_selection import cover_order_sql
 from utils.db.browse import DAY, browse_source
 from utils.db.observations import (
+    counted_observations_sql,
     fact_sql,
     identity_sql,
     selection_sql,
@@ -960,11 +961,11 @@ def fetch_hourly_counts(
     """Returns hourly counts for a given date (YYYY-MM-DD)."""
     start_ts, end_ts = _day_bounds(date_str_iso)
     cur = conn.execute(
-        """
+        f"""
         SELECT
             substr(o.timestamp, 10, 2) AS hour,
-            COUNT(*) AS count
-        FROM current_observations o
+            SUM(o.weight) AS count
+        FROM ({counted_observations_sql(conn)}) o
 
         WHERE o.timestamp >= ? AND o.timestamp < ?
         AND o.admitted
@@ -1618,7 +1619,10 @@ def fetch_species_covers(
     order = cover_order_sql(rotate_favorites=rotate_favorites)
     where, params = selection_sql(selection)
     unknown_count = conn.execute(
-        f"SELECT COUNT(*) FROM {source} WHERE unknown_bird AND {where}", params
+        f"""SELECT COALESCE(SUM(weight), 0)
+        FROM ({counted_observations_sql(conn, source)})
+        WHERE unknown_bird AND {where}""",
+        params,
     ).fetchone()[0]
     keys = list(summaries)
     if unknown_count:

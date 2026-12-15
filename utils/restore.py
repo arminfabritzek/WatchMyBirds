@@ -1420,6 +1420,35 @@ def _hold_restored_answers(warnings: list[str]) -> None:
     )
 
 
+def _merge_observation_rollups(conn: sqlite3.Connection) -> int:
+    """Carry over the counts of thinned observations from the backup.
+
+    Rows are keyed by station, species and hour. A key both databases hold
+    belongs to the same station, so the larger count is the more complete
+    one; repeating a merge therefore never counts twice.
+    """
+    if not conn.execute(
+        "SELECT 1 FROM backup.sqlite_master WHERE type='table' AND name='observation_rollups'"
+    ).fetchone():
+        return 0
+    before = conn.total_changes
+    conn.execute(
+        """INSERT INTO main.observation_rollups
+        (installation_id, species_key, hour, classifier_model_id, model_missing,
+         admitted, unknown_bird, objects, first_timestamp, last_timestamp)
+        SELECT installation_id, species_key, hour, classifier_model_id,
+            model_missing, admitted, unknown_bird, objects, first_timestamp,
+            last_timestamp
+        FROM backup.observation_rollups WHERE true
+        ON CONFLICT(installation_id, species_key, hour, classifier_model_id,
+            model_missing, admitted, unknown_bird)
+        DO UPDATE SET objects = MAX(objects, excluded.objects),
+            first_timestamp = MIN(first_timestamp, excluded.first_timestamp),
+            last_timestamp = MAX(last_timestamp, excluded.last_timestamp)"""
+    )
+    return conn.total_changes - before
+
+
 def _merge_database(
     backup_db_path: Path, *, filename_rename_map: dict[str, str | None] | None = None
 ) -> dict:
@@ -1681,6 +1710,7 @@ def _merge_database(
             fact_mapping=fact_mapping,
             manual_mapping=manual_mapping,
         )
+        result["stats"]["observation_rollups"] = _merge_observation_rollups(conn)
 
         conn.commit()
         cursor.execute("DETACH DATABASE backup")

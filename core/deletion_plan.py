@@ -50,6 +50,10 @@ class DeletionSettings:
 
 DEFAULT_SETTINGS = DeletionSettings()
 
+# Only plans built with an explicit ``thinned`` set carry this rule; the age
+# rules and the deletion preview never produce it.
+THINNED_RULE = 8
+
 
 @dataclass(frozen=True)
 class Action:
@@ -153,11 +157,17 @@ def _actions(
     pressure_stage: int = 0,
     now: datetime | None = None,
     best: bool = False,
+    thinned: bool = False,
 ) -> tuple[Action, Action, Action]:
     rule, reason = _rule(obj, sources, answered, best)
     keep = Action("keep", rule, reason)
     if rule in {2, 3, 7}:
         return keep, keep, keep
+    if thinned and rule in {5, 6} and now is not None:
+        # Nightly thinning chose this photo for removal, rows included; its
+        # statistics move into observation_rollups before the rows go.
+        removed = Action("delete", THINNED_RULE, "Thinned: not among the best", now)
+        return removed, removed, removed
     if pressure_stage and rule != 1:
         early = Action("delete", rule, reason + ": low free space", now)
         if rule == 6:
@@ -319,6 +329,7 @@ def plan_deletions(
     automatic_deletion_enabled_at: datetime | None = None,
     pressure_stage: int = 0,
     best_keys: frozenset[str] | None = None,
+    thinned: frozenset[str] = frozenset(),
 ) -> Iterator[PhotoPlan]:
     """Yield complete photos in bounded batches, without SQL or filesystem writes.
 
@@ -326,6 +337,8 @@ def plan_deletions(
     Missing files retain their proposed action so row cleanup remains possible.
     Export records are independent immutable evidence and are never targeted.
     Without an activation date, preview as if deletion were enabled now.
+    Photos in ``thinned`` lose unprotected admitted birds and open cases now
+    (rule 8); every protection above them still keeps the photo.
     """
     if now.tzinfo is None:
         raise ValueError("now must include a timezone")
@@ -444,6 +457,7 @@ def plan_deletions(
                     pressure_stage=pressure_stage,
                     best=key in keepers,
                     now=now,
+                    thinned=name in thinned,
                 )
             for subject in subjects[name]:
                 if subject["detection_id"] is None:
@@ -461,6 +475,7 @@ def plan_deletions(
                         answered_at=_time(fact.get("answered_at")),
                         pressure_stage=pressure_stage,
                         now=now,
+                        thinned=name in thinned,
                     )
             if not decisions:
                 decisions["image"] = _actions(

@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Photo thinning** keeps busy feeders from filling the station. Each night,
+  completed days keep the best camera photos of every visit (10) and of every
+  species and day (100); the rest are deleted with their records. Places are
+  shared over the whole day, so an early-morning crowd cannot use them up.
+  Statistics keep counting every observation. It has its own switch in
+  **Settings → Storage Retention**, starts off, and only applies to photos taken
+  after you switch it on. Photos still open in Review are never thinned.
+
 - The **Gallery** shows one month at a time. A timeline lists every year and
   month with photos, **Jump to…** and **Go to date** open any day directly, and
   older or newer months load as you scroll. On phones the month heading opens

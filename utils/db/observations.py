@@ -139,6 +139,34 @@ def recreate_observations_view(conn: sqlite3.Connection) -> None:
     """)
 
 
+def counted_observations_sql(
+    conn: sqlite3.Connection, source: str = "current_observations"
+) -> str:
+    """Live observations with weight 1, plus those nightly thinning removed.
+
+    Thinned observations survive only as counts in ``observation_rollups``.
+    They are never active, answered or missing an original, so open-case and
+    missing-original counts stay live-only. ``last_timestamp`` is the latest
+    capture a row stands for. Use ``SUM(weight)`` instead of ``COUNT(*)``.
+    Databases still being recovered may lack the rollup; they count live rows.
+    """
+    live = f"""SELECT species_key, timestamp, timestamp AS last_timestamp, origin,
+        active, admitted, answered, unknown_bird, original_present,
+        classifier_model_id, image_filename, 1 AS weight
+        FROM {source}"""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_rollups'"
+    ).fetchone():
+        return live
+    return f"""{live}
+        UNION ALL
+        SELECT species_key, first_timestamp, last_timestamp, 'automatic', 0,
+        admitted, 0, unknown_bird, 1,
+        CASE WHEN model_missing THEN NULL ELSE classifier_model_id END, NULL,
+        objects
+        FROM observation_rollups"""
+
+
 def selection_sql(selection: dict[str, str] | None = None) -> tuple[str, list[str]]:
     selection = selection or {}
     clauses = ["1"]
@@ -162,13 +190,15 @@ def species_summaries(
         dict(row)
         for row in conn.execute(
             f"""
-        WITH selected AS (SELECT *, ({where}) AS in_period FROM {source})
-        SELECT species_key, COUNT(CASE WHEN in_period THEN 1 END) AS observation_count,
-            COUNT(CASE WHEN in_period AND origin = 'human' THEN 1 END) AS human_count,
-            COUNT(CASE WHEN in_period AND origin = 'automatic' THEN 1 END) AS automatic_count,
+        WITH selected AS (SELECT *, ({where}) AS in_period
+            FROM ({counted_observations_sql(conn, source)}))
+        SELECT species_key,
+            COALESCE(SUM(CASE WHEN in_period THEN weight END), 0) AS observation_count,
+            COALESCE(SUM(CASE WHEN in_period AND origin = 'human' THEN weight END), 0) AS human_count,
+            COALESCE(SUM(CASE WHEN in_period AND origin = 'automatic' THEN weight END), 0) AS automatic_count,
             0 AS legacy_count,
             MIN(CASE WHEN in_period THEN timestamp END) AS first_seen,
-            MAX(CASE WHEN in_period THEN timestamp END) AS last_seen,
+            MAX(CASE WHEN in_period THEN last_timestamp END) AS last_seen,
             MAX(CASE WHEN origin = 'human' THEN timestamp END) AS archive_last_seen,
             COUNT(DISTINCT CASE WHEN in_period THEN substr(REPLACE(timestamp, '-', ''), 1, 8) END) AS days,
             COUNT(DISTINCT CASE WHEN in_period AND origin = 'human' THEN substr(REPLACE(timestamp, '-', ''), 1, 8) END) AS human_days,

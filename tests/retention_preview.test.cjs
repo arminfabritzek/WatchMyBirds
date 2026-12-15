@@ -93,3 +93,14 @@ test('failed calculations stop polling and offer an explicit retry', async () =>
     assert.match(state.out.textContent, /Refresh deletion preview to retry/);
     assert.equal(state.timers.size, 0);
 });
+
+test('the preview names photos listed for nightly thinning', async () => {
+    const on = harness([{...complete(), thinning: {enabled: true, pending: 1}}]);
+    on.context.retentionPreview();
+    await settle();
+    assert.match(on.out.textContent, /Photo thinning is on: 1 photo is listed for removal/);
+    const off = harness([{...complete(), thinning: {enabled: false, pending: 0}}]);
+    off.context.retentionPreview();
+    await settle();
+    assert.match(off.out.textContent, /Photo thinning is off\./);
+});

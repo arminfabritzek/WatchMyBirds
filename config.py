@@ -242,6 +242,14 @@ DEFAULTS = {
     "KEEP_ANSWERED_PHOTOS_FOR_TRAINING": True,
     "MIN_FREE_SPACE_GB": 0.25,
     "BEST_ORIGINALS_PER_SPECIES": 50,
+    # Nightly thinning keeps the best photos of each visit and day and
+    # removes the rest, files and rows; statistics keep the removed counts.
+    # Off until the owner switches it on; that stamps THINNING_ENABLED_AT,
+    # and only captures after the stamp are ever thinned.
+    "THINNING_ENABLED": False,
+    "THINNING_ENABLED_AT": None,
+    "THINNING_PER_VISIT": 10,
+    "THINNING_PER_DAY": 100,
     "MOTION_DETECTION_ENABLED": False,
     "MOTION_SENSITIVITY": 500,
     "CAMERA_URL": "",
@@ -276,6 +284,9 @@ RUNTIME_KEYS = {
     "KEEP_ANSWERED_PHOTOS_FOR_TRAINING",
     "MIN_FREE_SPACE_GB",
     "BEST_ORIGINALS_PER_SPECIES",
+    "THINNING_ENABLED",
+    "THINNING_PER_VISIT",
+    "THINNING_PER_DAY",
     "SAVE_THRESHOLD",
     "SAVE_THRESHOLD_MODE",
     "NON_BIRD_CONFIRM_THRESHOLD",
@@ -475,6 +486,7 @@ def _load_config() -> dict[str, Any]:
     config["AUTOMATIC_DELETION_ENABLED_AT"] = yaml_settings.get(
         "AUTOMATIC_DELETION_ENABLED_AT"
     )
+    config["THINNING_ENABLED_AT"] = yaml_settings.get("THINNING_ENABLED_AT")
 
     # Telemetry keys persist via a dedicated endpoint (/api/v1/settings/telemetry)
     # and deliberately bypass RUNTIME_KEYS so the generic Settings form can't
@@ -782,6 +794,7 @@ def _coerce_config_types(config: dict[str, Any]) -> None:
         "MOTION_DETECTION_ENABLED",
         "NON_BIRD_DROP_BELOW_CONFIRM",
         "AUTOMATIC_DELETION_ENABLED",
+        "THINNING_ENABLED",
     ):
         if key in config:
             config[key] = _coerce_bool(config.get(key))
@@ -1053,6 +1066,8 @@ PHOTO_RULE_NUMBERS: dict[str, tuple[float, float, bool, float]] = {
     "ORIGINAL_PHOTO_DAYS": (7, 3650, True, 30),
     "MIN_FREE_SPACE_GB": (0.25, 1000, False, 0.25),
     "BEST_ORIGINALS_PER_SPECIES": (0, 1000, True, 50),
+    "THINNING_PER_VISIT": (1, 1000, True, 10),
+    "THINNING_PER_DAY": (1, 100000, True, 100),
 }
 
 
@@ -1085,7 +1100,12 @@ def training_keep_choice(value: Any) -> bool | None:
 
 # For these a larger number keeps more photos, so a stored value above the
 # range is held at the top of the range instead of falling back to the default.
-_KEEPS_MORE_WHEN_LARGER = {"ORIGINAL_PHOTO_DAYS", "BEST_ORIGINALS_PER_SPECIES"}
+_KEEPS_MORE_WHEN_LARGER = {
+    "ORIGINAL_PHOTO_DAYS",
+    "BEST_ORIGINALS_PER_SPECIES",
+    "THINNING_PER_VISIT",
+    "THINNING_PER_DAY",
+}
 
 
 def photo_rule_number(key: str, value: Any) -> int | float:
@@ -1233,6 +1253,15 @@ def validate_runtime_updates(
                         "(shorter period, then Clean up now), or choose a lower limit."
                     )
     merged = {**get_config(), **valid}
+    if {"THINNING_PER_VISIT", "THINNING_PER_DAY"} & valid.keys():
+        per_visit = photo_rule_number(
+            "THINNING_PER_VISIT", merged.get("THINNING_PER_VISIT")
+        )
+        per_day = photo_rule_number("THINNING_PER_DAY", merged.get("THINNING_PER_DAY"))
+        if per_day < per_visit:
+            errors["THINNING_PER_DAY"] = (
+                f"Photos per day must be at least Photos per visit ({per_visit:g})."
+            )
     if merged.get("MQTT_ENABLED") and any(key.startswith("MQTT_") for key in updates):
         if not str(merged.get("MQTT_HOST", "")).strip():
             errors["MQTT_HOST"] = "Broker hostname is required when MQTT is enabled"
@@ -1288,6 +1317,19 @@ def _persist_runtime_settings(updates: dict[str, Any]) -> None:
             stamp = datetime.now(UTC).isoformat()
             next_yaml_settings["AUTOMATIC_DELETION_ENABLED_AT"] = stamp
             next_cfg["AUTOMATIC_DELETION_ENABLED_AT"] = stamp
+    if "THINNING_ENABLED" in updates:
+        from datetime import UTC, datetime
+
+        enabled = _coerce_bool(updates["THINNING_ENABLED"])
+        if enabled and (
+            yaml_settings.get("THINNING_ENABLED") is not True
+            or not yaml_settings.get("THINNING_ENABLED_AT")
+        ):
+            # Switching on never reaches back: photos captured while the
+            # switch was off are not thinned later.
+            stamp = datetime.now(UTC).isoformat()
+            next_yaml_settings["THINNING_ENABLED_AT"] = stamp
+            next_cfg["THINNING_ENABLED_AT"] = stamp
     _coerce_config_types(next_cfg)
     save_settings_yaml(next_yaml_settings, output_dir)
     cfg.update(next_cfg)
@@ -1306,6 +1348,7 @@ def _validate_value(key: str, value: Any) -> tuple[bool, Any]:
         "EXPORT_BURN_IN_METADATA",
         "NON_BIRD_DROP_BELOW_CONFIRM",
         "AUTOMATIC_DELETION_ENABLED",
+        "THINNING_ENABLED",
         "PTZ_TRACKING_OVERLAY_ENABLED",
     ):
         return True, _coerce_bool(value)

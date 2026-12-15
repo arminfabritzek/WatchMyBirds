@@ -1052,6 +1052,7 @@
                 const grace = data.enabled ? ` Last enabled ${new Date(data.enabled_at).toLocaleString()}.` : ' This preview assumes activation today.';
                 out.textContent = `${state}${grace} Due within the next 14 days, including overdue files: ${next.photos} photo${next.photos === 1 ? '' : 's'}, ${next.files} file${next.files === 1 ? '' : 's'} (${_fmtBytes(next.bytes)}). Open cases and model non-birds have at least 14 days after enabling deletion. This includes the existing Review backlog. Apply Settings after changing a choice, then refresh the preview.`;
                 if (data.calculated_at) out.textContent += ` Calculated ${new Date(data.calculated_at).toLocaleString()}. Refresh to include newer observations.`;
+                if (data.thinning) out.textContent += data.thinning.enabled ? ` Photo thinning is on: ${data.thinning.pending} photo${data.thinning.pending === 1 ? ' is' : 's are'} listed for removal at the next night run.` : ' Photo thinning is off.';
                 if (!data.migration_ready) out.textContent += ' Deletion is blocked until the answer migration finishes.';
                 if (data.errors || data.unknown_deadlines) out.textContent += ' Some paths or deadline dates could not be checked; see Storage usage.';
                 _updateRetentionLastRun(data.last_run);
@@ -2325,7 +2326,7 @@
                     <option value="false" {% if not payload['AUTOMATIC_DELETION_ENABLED'].value %}selected{% endif %}>Off</option>
                     <option value="true" {% if payload['AUTOMATIC_DELETION_ENABLED'].value %}selected{% endif %}>On</option>
                 </select>
-                <p class="settings-field__help">Controls all automatic photo deletion, including emptying trash after 30 days. Off also prevents Clean up now. Existing stations start off; new stations start on.</p>
+                <p class="settings-field__help">Controls deadline-based photo deletion, including emptying trash after 30 days. Off also prevents Clean up now. Photo thinning below has its own switch. Existing stations start off; new stations start on.</p>
             </div>
             <div class="settings-field">
                 <label class="settings-field__label" for="OLD_BIRD_PHOTOS">Old bird photos</label>
@@ -2357,6 +2358,24 @@
                 <label class="settings-field__label" for="BEST_ORIGINALS_PER_SPECIES">Best originals per species</label>
                 <input type="number" name="BEST_ORIGINALS_PER_SPECIES" id="BEST_ORIGINALS_PER_SPECIES" class="form-control" min="0" max="1000" step="1" required value="{{ payload['BEST_ORIGINALS_PER_SPECIES'].value }}">
                 <p class="settings-field__help">The best photos of each species keep their original and previews, however old they are. They are ranked like the species covers; favorites count first. 0 turns this off.</p>
+            </div>
+            <div class="settings-field">
+                <label class="settings-field__label" for="THINNING_ENABLED">Thin out photos at night</label>
+                <select name="THINNING_ENABLED" id="THINNING_ENABLED" class="form-control">
+                    <option value="true" {% if payload['THINNING_ENABLED'].value %}selected{% endif %}>On</option>
+                    <option value="false" {% if not payload['THINNING_ENABLED'].value %}selected{% endif %}>Off</option>
+                </select>
+                <p class="settings-field__help">Separate from Automatic deletion. Each night, completed days keep only the best camera photos of every visit and day; the rest are deleted with their records. Statistics keep counting the deleted observations. Off by default. Only photos captured after switching on are thinned; imports, favorites, answered photos, photos still open in Review, trash and the best originals of each species stay.</p>
+            </div>
+            <div class="settings-field">
+                <label class="settings-field__label" for="THINNING_PER_VISIT">Photos per visit</label>
+                <input type="number" name="THINNING_PER_VISIT" id="THINNING_PER_VISIT" class="form-control" min="1" max="1000" step="1" required value="{{ payload['THINNING_PER_VISIT'].value }}">
+                <p class="settings-field__help">A visit is one species at the station without a long pause, grouped like the gallery: it ends after 10–30 minutes without that species, depending on the species, or after at most 20–60 minutes. Photos are ranked like species covers, using sharpness and the aesthetic score where available. Protected photos count first.</p>
+            </div>
+            <div class="settings-field">
+                <label class="settings-field__label" for="THINNING_PER_DAY">Photos per species and day</label>
+                <input type="number" name="THINNING_PER_DAY" id="THINNING_PER_DAY" class="form-control" min="1" max="100000" step="1" required value="{{ payload['THINNING_PER_DAY'].value }}">
+                <p class="settings-field__help">At least Photos per visit. A species keeps at most Photos per visit × its visits that day, so this limit only matters on days with many visits. Places are shared out over the whole day: every visit gets its best photo before any visit gets a second one, so busy mornings cannot use up the day. Changes apply to days decided after saving.</p>
             </div>
             <div id="retentionResult" class="alert alert-info" role="status">Open cases and model non-birds get a fresh 14-day grace period when automatic deletion is enabled. Calculating the upcoming count…</div>
             <div class="flex flex--gap-sm flex--wrap">

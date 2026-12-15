@@ -232,6 +232,7 @@ def _create_runtime():
             RetentionJob,
             SharpnessJob,
             SpeciesBoardJob,
+            ThinningJob,
         )
 
         register_job(AestheticTaggerJob())
@@ -239,6 +240,8 @@ def _create_runtime():
         register_job(SharpnessJob())
         register_job(CropResolutionJob())
         register_job(SpeciesBoardJob())
+        # Registered after the scoring jobs: it waits for them each night.
+        register_job(ThinningJob())
 
         # Resource-heavy jobs wait for OD's night pause. Maintenance jobs
         # such as retention opt out of that gate and still receive one daily

@@ -12,25 +12,31 @@ from datetime import UTC, datetime, timedelta
 
 from utils.cover_selection import cover_sort_key
 from utils.db.detections import fetch_species_covers
-from utils.db.observations import selection_sql, species_summaries
+from utils.db.observations import (
+    counted_observations_sql,
+    selection_sql,
+    species_summaries,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def build_report(conn: sqlite3.Connection, selection: dict[str, str]) -> dict:
     where, params = selection_sql(selection)
+    # Thinned observations count from the rollup; see counted_observations_sql.
+    counted = counted_observations_sql(conn)
     species = [
         row for row in species_summaries(conn, selection) if row["observation_count"]
     ]
     summary = dict(
         conn.execute(
-            f"""SELECT COUNT(*) AS objects,
-        COUNT(CASE WHEN species_key != 'Unknown_species' THEN 1 END) AS identified_objects,
-        COUNT(CASE WHEN unknown_bird THEN 1 END) AS unknown_birds,
+            f"""SELECT COALESCE(SUM(weight), 0) AS objects,
+        COALESCE(SUM(CASE WHEN species_key != 'Unknown_species' THEN weight END), 0) AS identified_objects,
+        COALESCE(SUM(CASE WHEN unknown_bird THEN weight END), 0) AS unknown_birds,
         COUNT(CASE WHEN active AND NOT admitted AND NOT answered THEN 1 END) AS open_objects,
         COUNT(CASE WHEN active AND original_present = 0 THEN 1 END) AS missing_originals,
-        MIN(timestamp) AS first_capture, MAX(timestamp) AS last_capture
-        FROM current_observations WHERE {where}""",
+        MIN(timestamp) AS first_capture, MAX(last_timestamp) AS last_capture
+        FROM ({counted}) WHERE {where}""",
             params,
         ).fetchone()
     )
@@ -46,7 +52,7 @@ def build_report(conn: sqlite3.Connection, selection: dict[str, str]) -> dict:
         MAX(origin = 'human') AS human, MAX(origin = 'automatic') AS automatic,
         MAX(origin = 'legacy') AS legacy,
         MAX(original_present = 0) AS missing_original
-        FROM current_observations WHERE {where} AND species_key != 'Unknown_species'
+        FROM ({counted}) WHERE {where} AND species_key != 'Unknown_species'
         GROUP BY species_key, day ORDER BY day""",
             params,
         )
@@ -85,8 +91,9 @@ def build_report(conn: sqlite3.Connection, selection: dict[str, str]) -> dict:
         dict(row)
         for row in conn.execute(
             f"""SELECT COALESCE(classifier_model_id, 'Unknown model') AS model,
-        MIN(timestamp) AS first_capture, MAX(timestamp) AS last_capture, COUNT(*) AS objects
-        FROM current_observations WHERE {where} GROUP BY classifier_model_id ORDER BY first_capture""",
+        MIN(timestamp) AS first_capture, MAX(last_timestamp) AS last_capture,
+        SUM(weight) AS objects
+        FROM ({counted}) WHERE {where} GROUP BY classifier_model_id ORDER BY first_capture""",
             params,
         )
     ]

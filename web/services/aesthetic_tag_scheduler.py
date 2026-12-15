@@ -53,6 +53,26 @@ _lock = threading.Lock()
 # tagger in parallel. CLIP loads ~700 MB and is single-threaded
 # anyway; concurrent runs would just thrash.
 _run_mutex = threading.Lock()
+# Local (hour, minute) of the daily run once the scheduler thread started.
+_scheduled_time: tuple[int, int] | None = None
+
+
+def is_running() -> bool:
+    """Whether a tagger run holds the run lock, whoever started it."""
+    return _run_mutex.locked()
+
+
+def daily_run_pending() -> bool:
+    """Whether today's scheduled run, which scores yesterday, is still to come.
+
+    False once it ran, when the scheduler is not started, or when its minute
+    has passed without a run (for example after a restart).
+    """
+    with _lock:
+        if _scheduled_time is None or _last_run_date == datetime.now().date():
+            return False
+    now = datetime.now()
+    return (now.hour, now.minute) <= _scheduled_time
 
 
 def _should_run(scheduled_hour: int, scheduled_minute: int) -> bool:
@@ -397,6 +417,8 @@ def start_aesthetic_tag_scheduler(check_interval: int = 30) -> None:
 
     time_str = str(config.get("AESTHETIC_TAG_TIME", "02:10")).strip()
     scheduled_hour, scheduled_minute = _parse_time(time_str)
+    global _scheduled_time
+    _scheduled_time = (scheduled_hour, scheduled_minute)
 
     def _loop() -> None:
         logger.info(

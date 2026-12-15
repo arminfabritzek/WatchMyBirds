@@ -119,6 +119,12 @@ def preview(
             progress_callback=progress_callback,
         )
         result["migration_ready"] = human_answers_migrated(conn)
+        # Thinning is decided at night, so only its pending list can be shown.
+        pending = conn.execute("SELECT COUNT(*) FROM thinning_candidates")
+        result["thinning"] = dict(
+            enabled=settings.get("THINNING_ENABLED") is True,
+            pending=pending.fetchone()[0],
+        )
     result["enabled"] = activation_date(settings) is not None
     result["enabled_at"] = (
         settings.get("AUTOMATIC_DELETION_ENABLED_AT") if result["enabled"] else None

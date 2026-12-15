@@ -68,6 +68,7 @@ Only the restriction and the tie-breaker after the shared order differ.
 | Homepage Favorites row | The photos the Favorites page lists, read live (`fetch_starred_observations`) | Six photos, taking the species in turn, one per image | `pick_favorite_strip` in `web/view_helpers.py` |
 | Random favorites | Admitted observations that are a favorite or an AI pick, best one per species | `RANDOM()` among exact ties; species order is random | `fetch_random_favorites` in `utils/db/detections.py` |
 | Retained best originals | Admitted observations with a known species and an original on disk; one place per photo and species | `object_key` ascending | `best_original_keys` in `core/best_originals.py` |
+| Nightly photo thinning | Unprotected camera photos of one species visit with an automatically confirmed species; favorites, answered photos and best originals are kept first; photos open in Review never take part | Crop `sharpness_score` is inserted after `aesthetic_score`; then the remaining shared criteria and the filename | `_rank_key` in `core/photo_thinning.py` |
 | Event cover (Review) | Members of one event; context-only members are skipped when actionable members exist | Capture timestamp, then `detection_id` (both newest first) | `core/events.py` |
 | Best object of a new frame | Confirmed objects of the frame just captured | — | `detectors/detection_manager.py` |
 | Telegram alert batch | Pending detections per species | — | `detectors/services/notification_service.py` |

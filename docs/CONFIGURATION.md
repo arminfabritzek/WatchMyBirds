@@ -290,12 +290,37 @@ before choosing it for shared hardware.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `AUTOMATIC_DELETION_ENABLED` | On for new databases; off for existing databases | One runtime switch for all photo deadlines, including expired trash and manual cleanup requests. |
+| `AUTOMATIC_DELETION_ENABLED` | On for new databases; off for existing databases | One runtime switch for all photo deadlines, including expired trash and manual cleanup requests. Nightly photo thinning has its own switch, `THINNING_ENABLED`. |
 | `OLD_BIRD_PHOTOS` | `keep_previews` | Keep bird previews and thumbnails, or `delete_all` to expire them too. |
 | `ORIGINAL_PHOTO_DAYS` | `30` | Days a bird original is kept, 7–3650; a stored value above the range is held at 3650. Previews with `delete_all` expire after 180 days or this number, whichever is larger. |
 | `KEEP_ANSWERED_PHOTOS_FOR_TRAINING` | On for existing databases; off for new databases | On holds answered photos until their export is confirmed. Off lets them expire like other bird photos; answers and rows stay, previews follow `OLD_BIRD_PHOTOS`. A database merge from a backup turns it on again so restored answers are not deleted. Only a clear on or off is accepted; an unclear stored value keeps photos. |
 | `MIN_FREE_SPACE_GB` | `0.25` | Free space to keep, 0.25–1000 GiB. Below it, unprotected photos are removed early and saving pauses if that is not enough. Settings accepts increases only when current free space covers the new reserve plus capture headroom; keeping or lowering a stored value is always accepted. A value written by hand into settings.yaml is not checked. Export preparation respects the same reserve. |
+| `THINNING_ENABLED` | Off | Nightly thinning of camera photos, separate from `AUTOMATIC_DELETION_ENABLED`. Every off-to-on change stamps `THINNING_ENABLED_AT`; only photos captured after the latest stamp are thinned. Without a stamp nothing is thinned, so setting it on in settings.yaml or the environment alone has no effect. |
+| `THINNING_PER_VISIT` | `10` | Photos one species visit keeps, 1–1000. A stored value above the range is held at 1000. A visit uses the species event profile in `core/event_intelligence.py` (it ends after a 10–30 minute pause or 20–60 minutes, depending on the species), the same grouping as gallery events. |
+| `THINNING_PER_DAY` | `100` | Photos one species keeps per capture day, 1–100000; Settings requires at least `THINNING_PER_VISIT`. A species keeps at most `THINNING_PER_VISIT` × its visits that day, so this cap only matters on days with many visits. A stored value above the range is held at 100000. |
 | `BEST_ORIGINALS_PER_SPECIES` | `50` | Photos per species that keep their original and previews regardless of age, 0–1000; `0` turns the rule off. A stored value above the range is held at 1000. |
+
+Photo thinning decides each complete capture day once, after that night's
+sharpness and aesthetic-tagger jobs and the tagger's own daily run at
+`AESTHETIC_TAG_TIME`. Jobs that cannot run that night, such as the
+night-paused scoring jobs while `DAY_AND_NIGHT_CAPTURE` is on, are not awaited;
+photos are then ranked with the scores they already have. A visit is one species with no pause
+longer than its event profile (10 to 30 minutes) and no longer than its maximum
+duration; visits end at midnight. Each visit keeps up to `THINNING_PER_VISIT`
+photos and each species up to `THINNING_PER_DAY` photos that day. Places go
+round by round: every visit gets its best photo before any visit gets a second
+one; if a round has more visits than places left, visits are picked evenly over
+the day. Photos are ranked like species covers with crop sharpness after the
+aesthetic score; photos without an aesthetic score still compete by sharpness.
+Favorites, answered or manually drawn photos, trash and the best originals of
+each species count toward both limits and are never thinned. Only birds whose
+species the station confirmed automatically take part: a photo with an
+uncertain or unknown bird stays until it is answered in Review. The remaining
+photos are deleted with their files and records; their observations are kept
+as hourly counts, so the station report, species counts and hourly activity
+are unchanged. Changing the limits affects days decided afterwards only.
+Turning thinning off stops removal at once. Photos already listed then stay:
+switching on again stamps anew, and earlier captures are never thinned.
 
 The database's existence is checked before schema initialization. Startup saves
 these defaults once; old retention keys in YAML are ignored.
@@ -333,7 +358,8 @@ earlier removal through the same planner, in the order open/model non-bird files
 and rows, answered/admitted originals, then previews only with `delete_all`.
 Favorites, pending training files and the best originals stay protected. The
 normal activation grace
-can be shortened by low free space. Off prevents every automatic photo deletion.
+can be shortened by low free space. Off prevents every deadline-based photo
+deletion; nightly photo thinning follows its own switch.
 
 Reserve increases leave four frame budgets free above the new reserve.
 Validation uses at least a 4096 × 2160 RGB frame, and larger current camera

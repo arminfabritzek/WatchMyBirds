@@ -489,6 +489,7 @@ def _init_schema(
     _init_training_export_schema(conn)
     _init_station_event_review_schema(conn)
     _init_station_runtime_schema(conn)
+    _init_photo_thinning_schema(conn)
 
     from utils.db.observations import recreate_observations_view
 
@@ -608,6 +609,74 @@ def _initialize_automatic_deletion(
     except Exception:
         conn.rollback()
         raise
+
+
+def _init_photo_thinning_schema(conn: sqlite3.Connection) -> None:
+    """Install nightly thinning state and the statistics rollup.
+
+    ``observation_rollups`` holds only observations that thinning removed, so
+    statistics are always live rows plus rollup and never count twice.
+    ``thinning_days`` records a decided capture day so it is never regrouped;
+    ``thinning_candidates`` lists that day's photos still waiting for removal.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS observation_rollups (
+            installation_id TEXT NOT NULL DEFAULT '',
+            species_key TEXT NOT NULL,
+            hour TEXT NOT NULL,
+            classifier_model_id TEXT NOT NULL DEFAULT '',
+            -- Keeps a missing model apart from an empty model ID.
+            model_missing INTEGER NOT NULL CHECK(model_missing IN (0, 1)),
+            admitted INTEGER NOT NULL CHECK(admitted IN (0, 1)),
+            unknown_bird INTEGER NOT NULL CHECK(unknown_bird IN (0, 1)),
+            objects INTEGER NOT NULL CHECK(objects > 0),
+            first_timestamp TEXT NOT NULL,
+            last_timestamp TEXT NOT NULL,
+            PRIMARY KEY(installation_id, species_key, hour, classifier_model_id,
+                model_missing, admitted, unknown_bird)
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS thinning_days (
+            day TEXT PRIMARY KEY,
+            decided_at TEXT NOT NULL,
+            per_visit INTEGER NOT NULL CHECK(per_visit > 0),
+            per_day INTEGER NOT NULL CHECK(per_day > 0),
+            images_total INTEGER NOT NULL CHECK(images_total >= 0),
+            images_selected INTEGER NOT NULL CHECK(images_selected >= 0)
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS thinning_visits (
+            visit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            day TEXT NOT NULL,
+            species_key TEXT NOT NULL,
+            start_timestamp TEXT NOT NULL,
+            end_timestamp TEXT NOT NULL,
+            images_total INTEGER NOT NULL CHECK(images_total > 0),
+            images_kept INTEGER NOT NULL CHECK(images_kept >= 0)
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_thinning_visits_species_day
+        ON thinning_visits(species_key, day);
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS thinning_candidates (
+            image_filename TEXT PRIMARY KEY,
+            day TEXT NOT NULL
+        );
+        """
+    )
 
 
 def _init_training_export_schema(conn: sqlite3.Connection) -> None:
