@@ -1,0 +1,184 @@
+"""Browser contract for the homepage quiz and its series dialog."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+from threading import Thread
+from typing import Any
+
+import pytest
+from flask import Flask
+from werkzeug.serving import make_server
+
+from tests.test_surface_routes_local_db import local_db_app as local_db_app
+from utils.db import closing_connection
+
+VISIT_PHOTOS = 30
+# The last photos of the visit look like Rock Doves to the model.
+OTHER_SPECIES = 5
+
+
+def _ranking(first: str, second: str) -> str:
+    return json.dumps(
+        {
+            "ranking": [
+                {
+                    "species": species,
+                    "image_score": weight,
+                    "occurrence_score": 0.9,
+                    "weighted_score": weight,
+                }
+                for species, weight in ((first, 0.6), (second, 0.3))
+            ]
+        }
+    )
+
+
+def _seed_visit() -> list[int]:
+    start = datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
+    ids = []
+    with closing_connection() as conn:
+        for index in range(VISIT_PHOTOS):
+            identifier = 5000 + index
+            geography = (
+                _ranking("Columba_livia", "Columba_palumbus")
+                if index >= VISIT_PHOTOS - OTHER_SPECIES
+                else _ranking("Columba_palumbus", "Columba_livia")
+            )
+            stamp = (start + timedelta(seconds=15 * index)).strftime("%Y%m%d_%H%M%S")
+            filename = f"{stamp}_{identifier}.jpg"
+            conn.execute(
+                "INSERT INTO images(filename, timestamp) VALUES (?, ?)",
+                (filename, stamp),
+            )
+            conn.execute(
+                """INSERT INTO detections(detection_id, image_filename, od_class_name,
+                score, bbox_x, bbox_y, bbox_w, bbox_h, decision_state, decision_level,
+                status, geography_json)
+                VALUES (?, ?, 'bird', ?, 0.1, 0.1, 0.3, 0.3, 'uncertain', 'species',
+                'active', ?)""",
+                (identifier, filename, 0.5 + index / 100, geography),
+            )
+            conn.execute(
+                """INSERT INTO classifications(detection_id, cls_class_name,
+                cls_confidence, rank) VALUES (?, 'Columba_palumbus', 0.9, 1)""",
+                (identifier,),
+            )
+            ids.append(identifier)
+        conn.commit()
+    return ids
+
+
+@pytest.fixture
+def quiz_page(local_db_app: Flask) -> Iterator[tuple[Any, list[int]]]:
+    api = pytest.importorskip("playwright.sync_api")
+    ids = _seed_visit()
+    with api.sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch()
+        except api.Error as error:
+            pytest.skip(f"chromium is unavailable: {error.message.splitlines()[0]}")
+        server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            page.goto(f"{base}/login")
+            page.get_by_label("Password").fill("test-password")
+            page.get_by_role("button", name="Login", exact=True).click()
+            page.goto(f"{base}/")
+            yield page, ids
+            assert errors == []
+        finally:
+            browser.close()
+            server.shutdown()
+            thread.join(timeout=5)
+
+
+def _answered(ids: list[int]) -> int:
+    with closing_connection() as conn:
+        return conn.execute(
+            f"""SELECT COUNT(DISTINCT detection_id) FROM current_human_label_facts
+            WHERE scope='object' AND fact_type='species_identity'
+              AND detection_id IN ({",".join("?" for _ in ids)})""",
+            ids,
+        ).fetchone()[0]
+
+
+@pytest.mark.parametrize(("width", "theme"), [(1440, "light"), (390, "dark")])
+def test_quiz_series_dialog_counts_collapsed_photos_and_undoes(
+    quiz_page: tuple[Any, list[int]], width: int, theme: str
+) -> None:
+    page, ids = quiz_page
+    page.set_viewport_size({"width": width, "height": 860})
+    page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+    quiz = page.locator("#reviewQuiz")
+    quiz.wait_for(state="visible")
+    assert quiz.locator("[data-quiz-prompt]").inner_text() == "Which bird is this?"
+    credits = quiz.locator(".review-quiz__credit")
+    assert credits.count() == 2
+    assert credits.first.inner_text().startswith("Photo: ")
+    hrefs = credits.locator("a").evaluate_all("links => links.map(l => l.href)")
+    assert sum(href.startswith("https://commons.wikimedia.org/") for href in hrefs) == 2
+    assert sum(href.startswith("https://creativecommons.org/") for href in hrefs) == 2
+    # Links sit beside the answer buttons, never inside them.
+    assert quiz.locator(".review-quiz__option a").count() == 0
+    others = VISIT_PHOTOS - 1
+    # The best photo (the last one) is asked, so 4 others look like Rock Doves.
+    clear = others - (OTHER_SPECIES - 1)
+
+    quiz.locator(".review-quiz__option[data-species=Columba_palumbus]").click()
+    dialog = page.locator("[data-quiz-series]")
+    dialog.wait_for(state="visible")
+    apply = dialog.locator("[data-series-apply]")
+    more = dialog.locator("[data-series-more-text]")
+    assert dialog.locator("[data-series-grid] li").count() == 24
+    assert apply.inner_text() == f"Apply to {clear} photos"
+    assert more.inner_text() == f"+{others - 24} more, 1 selected"
+    assert dialog.locator("[data-series-hint]").is_visible()
+    assert _answered(ids) == 1
+    tile = dialog.locator("[data-series-grid] li").first
+    width = tile.locator("img").bounding_box()["width"]
+    assert width >= (180 if page.viewport_size["width"] >= 768 else 140)
+
+    # Enlarging never toggles the tile; the large view has its own selection.
+    tile.locator(".review-quiz-series__enlarge").click()
+    zoom = page.locator("[data-quiz-zoom-dialog]")
+    zoom.wait_for(state="visible")
+    assert zoom.locator("img").first.get_attribute("src").endswith("/quiz/photo/5000")
+    zoom.get_by_label("Include this photo").uncheck()
+    assert not tile.locator("input").is_checked()
+    page.keyboard.press("Escape")
+    zoom.wait_for(state="hidden")
+    assert dialog.is_visible()  # Escape closed only the large view
+    assert apply.inner_text() == f"Apply to {clear - 1} photos"
+
+    dialog.locator("[data-series-none]").click()
+    assert apply.is_disabled()
+    assert more.inner_text() == f"+{others - 24} more, none selected"
+    dialog.locator("[data-series-all]").click()
+    dialog.locator("[data-series-grid] input").first.uncheck()
+    assert apply.inner_text() == f"Apply to {others - 1} photos"
+    dialog.locator("[data-series-show-all]").click()
+    assert dialog.locator("[data-series-grid] li").count() == others
+    assert dialog.locator("[data-series-more]").is_hidden()
+    flagged = dialog.locator(".review-quiz-series__flag--other")
+    assert flagged.count() == OTHER_SPECIES - 1
+    assert flagged.first.inner_text() == "Model: other species"
+
+    apply.click()
+    dialog.wait_for(state="hidden")
+    toast = page.locator(".wm-toast", has_text=f"{others - 1} photos set to")
+    toast.wait_for(state="visible")
+    assert _answered(ids) == VISIT_PHOTOS - 1
+
+    toast.get_by_role("button", name="Undo").click()
+    page.locator(".wm-toast", has_text="Undone:").wait_for(state="visible")
+    assert _answered(ids) == 1
+    # The undone photos are open again, so the quiz can ask about them.
+    quiz.wait_for(state="visible")

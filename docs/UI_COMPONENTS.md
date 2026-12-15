@@ -1237,9 +1237,12 @@ source reference. If any of those objects was answered again since, the server
 changes nothing and the toast says so; corrections then happen under Done. Trash is
 undone through `/api/trash/restore` with the moved IDs. A page that stays after
 the action shows the toast right away; a page that registers `wmUndo.onUndone()`
-refreshes itself instead of reloading after an undo. `window.wmToast(message,
+refreshes itself instead of reloading after an undo (returning `false` leaves
+that entry to a reload). `wmUndo.label(text, {defer: true})` holds the toast back
+until the page calls `wmUndo.announce()`, e.g. after a dialog closes. `window.wmToast(message,
 type, durationMs, {actionLabel, onAction})` provides the button; on phones toasts
-sit above the bottom navigation.
+sit above the bottom navigation, except while the homepage quiz is shown: there
+they sit under the app bar so the quiz answers stay tappable.
 
 Cards keep the shared viewer, toolbox and species colour. Selection clears after
 a successful answer or trash action and when leaving or restoring the page.
@@ -1248,6 +1251,90 @@ belong to their own event card.
 `assets/js/review_grid.js` owns selection and per-mode tile sizing; the page emits
 one shared detection modal per object. There are no evidence controls, continuity
 batch actions or panel layouts.
+
+## 6bc. Review quiz (review-quiz-*)
+
+`templates/partials/review_quiz_card.html` on the homepage, between Live and
+Today's Visitors, for the logged-in owner only. `assets/js/review_quiz.js` asks
+`GET /api/review/quiz/next` for one open Review series of the last 30 days and
+hides the card when nothing is left. A series is exactly one Review event card
+(detector objects only); its clearest photo is asked about (`quiz_rank_key`:
+the sharpest photo that shows a bird; see COVER_SELECTION.md). The quiz works
+the same at every station: whether a species lives there comes only from
+BirdNET's occurrence for the station's coordinates and date and from the
+station's own answers. There are no species lists or regions in the quiz, and
+each threshold is one global constant with its measurement in
+`core/review_quiz_core.py`.
+
+- **Photos.** Your photo and the examples stand side by side at the same size
+  (4:3, `object-fit: contain` on the page background): in one row on wider
+  screens, stacked in full width on phones, each pair example with its answer
+  button below it. A tap opens all of them enlarged with captions and credits in
+  the zoom dialog (`review-quiz-zoom`; the detail modal shows one image only).
+  The stored thumbnail shows at once; the crop from
+  `GET /api/review/quiz/photo/<detection_id>` replaces it once loaded: context
+  around the bird box (at least 320 px wide) from the original, else from the
+  optimized frame, never upscaled on the server and never stored
+  (`utils.image_ops.encode_context_crop`). Without either file the route
+  answers 404 and the thumbnail stays. A small bird has no more pixels than its
+  thumbnail already had.
+
+- **Question.** From the photo's station-local ranking (`geography_json`), never
+  the raw classifier's rank 2: a pair "Which bird is this?" when the runner-up has
+  at least 10 % of the weight, otherwise "Is this a X?" with Yes / No of equal
+  weight. Without a local ranking only species the station knows are asked:
+  local in the window's geography (occurrence ≥ 0.05) or confirmed by hand at
+  least five times, unless the geography knows the species as non-local. The model proposal is never shown and pair sides are shuffled on
+  the server.
+- **Variety.** `core/review_quiz_core.py` draws a topic, then a series: big
+  topics count logarithmically, confusion pairs (≥ 2 corrections) ×1.5, close
+  pairs ×1.2; topics of the last ten questions ×0.3 each, the same genus among
+  the last three ×0.5 each; the last two topics are skipped. Before the draw
+  the open series are narrowed while something is left: the asked photo with a
+  detector score of at least `QUIZ_BIRD_MIN_SCORE` first, then above the
+  station's sharpness floor (`quality_gallery_ok`), then series with
+  an example picture for every option, then series of three or more photos.
+  Blurred series and series without examples come later, never dropped. History and
+  "Not sure" photos live in `localStorage` (`wmbQuizHistory`) and are sent as
+  capped `recent`, `recent_series`, `exclude`.
+- **Example pictures.** `web/quiz_examples.py` asks an ordered source list:
+  a checked reference photo (`assets/reference_species/<Species>.webp`, label
+  "Example", with a line "Photo: <photographer> · <licence>" linking to the
+  Commons page and the licence, from `credits.json`), then the station's own
+  favourite of the species (never from the asked series), then the genus
+  illustration (`assets/review_species/<Genus>_sp..webp`). Photos that were only
+  confirmed are not used. Two identical pictures show names only; a picture that
+  fails to load is dropped with its credit. Credit links sit below the picture,
+  never inside a button. Without any example picture the answer buttons carry
+  the names only, below the photo. `aliases` in `credits.json` map other keys the app
+  uses for the same species (`Picoides_pubescens`, `squirrel`) to the photo. A
+  new reference photo needs a check by eye for the species' field mark and an
+  entry in `credits.json` and `CREDITS.md`.
+- **Answers.** Neither / No opens Choose species…, Bird · species unknown,
+  No bird. The answer is saved for the asked photo with `review_only` and
+  `origin: "quiz"` (`|quiz` in the source reference). Then a dialog (up to
+  1100 px wide; tiles of at least 140 px on phones, 180 px from 768 px) offers
+  the same answer for the other photos of the series: the first 24 tiles, then
+  "+N more, N selected" and **Show all N**; **Apply to N photos** counts
+  collapsed photos too. A photo starts selected only when its
+  `precheck_species` equals the answered species: its local rank 1, unless
+  the station often corrects rank 1 and rank 2 into each other
+  (`PRECHECK_CONFUSION_MIN_RATE`, at least `PRECHECK_CONFUSION_MIN_CORRECTIONS`);
+  without coordinates the classifier proposal, unless it is part of such a
+  pair (pairs with `background` never count). Answers without a species keep
+  every photo selected. When any photo starts unselected a hint asks to check
+  each photo: "Mixed visits are common for these species" when a station
+  mix-up is the reason (`often_confused`), otherwise "Some photos may show
+  another species". Unselected tiles stay at 75 % opacity so they can be
+  judged; selected ones get a frame. A photo whose own likely species differs
+  from the answer is marked **Model: other species**; the asked photo's JSON
+  never carries these fields. Each tile has its own ⤢ button (outside the checkbox label)
+  that opens the photo large, cropped like the asked photo, with **Include this
+  photo**, at most 1.5× the crop's own size; Escape closes only the large
+  view. Applying sends `origin: "quiz_series"` with the
+  first answer's reference (`|quiz-series:<uuid>`); Only this photo, Escape or
+  closing applies nothing more. Both answers are on the Undo list; undoing a quiz
+  answer asks again without reloading the page.
 
 ## 6d. Species colour coding
 

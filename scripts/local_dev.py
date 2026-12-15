@@ -419,6 +419,8 @@ def create_local_app(work: Path) -> Flask:
         "review.review_page",
         "review.review_modal_fragment",
         "review.review_thumb",
+        "review.review_quiz_next",
+        "review.review_quiz_photo",
         "moderation.resolve_selection",
         "moderation.bulk_download",
         "retention.retention_preview",

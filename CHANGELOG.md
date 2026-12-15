@@ -11,6 +11,26 @@
   before, also an earlier answer, and keeps the history. If a photo was
   answered again in the meantime, nothing changes and you correct it under
   **Done**.
+- **Quick check on the homepage.** When you are logged in, the homepage asks
+  about one open Review visit at a time: "Which bird is this?" with two
+  likely local species, or "Is this a Ringeltaube?". Your photo and the example
+  pictures are shown at the same size, cut from the full picture rather than
+  the small preview, and a tap enlarges them. The visit's sharpest photo of a
+  bird is asked about, visits with a clearly seen, sharp bird come first, and only species that BirdNET
+  expects at your station's location or that you have identified several
+  times come up, wherever on earth the station stands. Example pictures come
+  from checked photos, your own favorites or the genus illustration, otherwise
+  the names stand alone. After your
+  answer you can apply it to the other photos of the same visit, shown as
+  large tiles that each enlarge. A photo starts selected only when it clearly
+  shows the answered species: photos the model sees as another species are
+  marked "Model: other species", and for species your station often mixes up,
+  such as Great and Blue Tit, you pick each photo yourself. Large visits show
+  the first 24 with a note on how many more are included. For 54 garden birds of Central Europe, Norway and North America
+  and the red squirrel, the examples are photos from Wikimedia Commons, each
+  checked for the telling feature and shown with photographer and licence.
+  Questions vary between species, **Not sure**
+  skips a photo, and **Undo** works here too.
 
 - **Your favorites teach the station.** Each night the station learns from
   your starred photos which pictures you like, comparing every favorite with

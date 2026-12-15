@@ -414,6 +414,7 @@ oder direkt aus dem Internet erreichbaren Umgebung betreibst.
 **Datenquellen**
 
 - **[Wikipedia](https://www.wikipedia.org/)**: bei jeder Art zum Weiterlesen verlinkt. Wikipedia-Inhalte stehen unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- **[Wikimedia Commons](https://commons.wikimedia.org/)**: Beispielfotos im Quiz auf der Startseite, mit der App ausgeliefert, unter CC0, gemeinfrei, CC BY oder CC BY-SA. Urheber und Lizenz stehen neben jedem Foto und in [`assets/reference_species/CREDITS.md`](assets/reference_species/CREDITS.md).
 - **[Open-Meteo](https://open-meteo.com/)**: Wetterdaten über die Open-Meteo-API, verfügbar unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **[iNaturalist](https://www.inaturalist.org/)**: lokalisierte Trivialnamen für den erweiterten Vogelartenkatalog. Die Taxonomie-Richtlinie steht in [`docs/EXTENDED_SPECIES_CATALOG_POLICY.md`](docs/EXTENDED_SPECIES_CATALOG_POLICY.md).
 

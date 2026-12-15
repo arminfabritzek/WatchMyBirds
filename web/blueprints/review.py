@@ -2,6 +2,7 @@
 
 import re
 import time
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from flask import (
     Response,
     abort,
     current_app,
+    jsonify,
     render_template,
     request,
     send_file,
@@ -33,11 +35,13 @@ from utils.species_names import (
     resolve_common_name,
 )
 from web.blueprints.auth import login_required
+from web.quiz_examples import has_static_example, quiz_examples
 from web.services import (
     db_service,
     gallery_service,
     human_label_service,
     path_service,
+    review_quiz_service,
 )
 from web.species_thumbnails import (
     resolve_species_thumbnail_url,
@@ -1016,6 +1020,76 @@ def review_modal_fragment(event_key: str, detection_id: int) -> Response:
         )
     )
     response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _quiz_list_arg(name: str) -> list[str]:
+    return [part for part in request.args.get(name, "").split(",") if part][:500]
+
+
+@review_bp.route("/api/review/quiz/next", methods=["GET"])
+@login_required
+def review_quiz_next() -> Response:
+    """Next homepage quiz question about an open Review series, if any."""
+    locale = config.get("SPECIES_COMMON_NAME_LOCALE", "DE")
+    with db_service.closing_connection() as conn:
+        question = review_quiz_service.next_question(
+            conn,
+            today=datetime.now().date(),
+            recent_topics=_quiz_list_arg("recent"),
+            recent_series=_quiz_list_arg("recent_series"),
+            exclude=_quiz_list_arg("exclude"),
+            has_static_example=has_static_example,
+        )
+    if question is not None:
+        common_names = load_common_names(locale)
+        examples = quiz_examples(
+            question["options"], favorites=question.pop("favorites")
+        )
+        question["options"] = [
+            {
+                "species_key": key,
+                "name": resolve_common_name(key, common_names) or key.replace("_", " "),
+                "scientific": key.replace("_", " "),
+                "example": (
+                    None
+                    if examples[key] is None
+                    else {
+                        "url": examples[key].url,
+                        "source": examples[key].source,
+                        "label": examples[key].label,
+                        "credit": (
+                            None
+                            if examples[key].credit is None
+                            else asdict(examples[key].credit)
+                        ),
+                    }
+                ),
+            }
+            for key in question["options"]
+        ]
+        for member in [question["cover"], *question["others"]]:
+            member["photo_url"] = url_for(
+                "review.review_quiz_photo", detection_id=member["detection_id"]
+            )
+    response = jsonify(status="success", question=question)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@review_bp.route("/api/review/quiz/photo/<int:detection_id>", methods=["GET"])
+@login_required
+def review_quiz_photo(detection_id: int) -> Response:
+    """The asked bird cropped from the original or the optimized frame."""
+    with db_service.closing_connection() as conn:
+        data = review_quiz_service.quiz_photo(
+            conn, detection_id, output_dir=config.get("OUTPUT_DIR", "output")
+        )
+    if data is None:
+        abort(404)
+    response = Response(data, mimetype="image/webp")
+    # Decoding a full frame is costly on a Pi; the crop rarely changes.
+    response.headers["Cache-Control"] = "private, max-age=86400"
     return response
 
 

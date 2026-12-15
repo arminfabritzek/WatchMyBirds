@@ -1,0 +1,78 @@
+{# Review quiz for the station owner: one open Review series at a time.
+   review_quiz.js fills it from /api/review/quiz/next and hides it when
+   nothing is open. The model proposal is never shown. #}
+<section class="section section--stream-width review-quiz" id="reviewQuiz"
+         data-undo-scope
+         data-quiz-url="{{ url_for('review.review_quiz_next') }}"
+         aria-labelledby="reviewQuizTitle" aria-busy="true" hidden>
+    <div class="review-quiz__card">
+        <div class="review-quiz__head">
+            <h2 class="review-quiz__title" id="reviewQuizTitle">Quick check</h2>
+            <span class="review-quiz__meta" data-quiz-meta></span>
+        </div>
+
+        <div class="review-quiz__body" data-quiz-question>
+            <p class="review-quiz__prompt" data-quiz-prompt></p>
+            {# Station photo and examples side by side at the same size; a tap
+               opens all of them enlarged in the zoom dialog. #}
+            <div class="review-quiz__compare" data-quiz-compare>
+                <figure class="review-quiz__figure review-quiz__figure--own">
+                    <figcaption class="review-quiz__label">Your photo</figcaption>
+                    <button type="button" class="review-quiz__zoom" data-quiz-zoom aria-label="Enlarge photos">
+                        <img data-quiz-photo alt="Photo to check">
+                    </button>
+                </figure>
+            </div>
+            <div class="review-quiz__options" data-quiz-options></div>
+            <div class="review-quiz__secondary">
+                <button type="button" class="btn btn--secondary" data-quiz-neither>Neither</button>
+                <button type="button" class="btn btn--secondary" data-quiz-skip>Not sure</button>
+            </div>
+        </div>
+
+        <div class="review-quiz__followup" data-quiz-followup hidden>
+            <p class="review-quiz__prompt" data-quiz-followup-prompt>Neither – what is it?</p>
+            <div class="review-quiz__followup-actions">
+                <button type="button" class="btn btn--secondary" data-quiz-pick>Choose species…</button>
+                <button type="button" class="btn btn--secondary" data-quiz-unknown>Bird · species unknown</button>
+                <button type="button" class="btn btn--secondary" data-quiz-nobird>No bird</button>
+                <button type="button" class="btn btn--secondary" data-quiz-back>Back</button>
+            </div>
+        </div>
+
+        <p class="review-quiz__status" data-quiz-status role="status"></p>
+    </div>
+
+    <dialog class="wm-modal review-quiz-zoom" data-quiz-zoom-dialog
+            aria-labelledby="reviewQuizZoomTitle">
+        <form method="dialog" class="review-quiz-zoom__content">
+            <h2 class="visually-hidden" id="reviewQuizZoomTitle">Photos enlarged</h2>
+            <div class="review-quiz-zoom__grid" data-quiz-zoom-grid></div>
+            <div class="review-quiz-zoom__actions">
+                <button type="submit" class="btn btn--secondary">Close</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="wm-modal review-quiz-series" data-quiz-series
+            aria-labelledby="reviewQuizSeriesTitle">
+        <form method="dialog" class="review-quiz-series__content">
+            <h2 id="reviewQuizSeriesTitle" data-series-title>Same visit</h2>
+            <p data-series-question></p>
+            <p class="review-quiz-series__hint" data-series-hint hidden></p>
+            <div class="review-quiz-series__select">
+                <button type="button" class="btn btn--secondary btn--sm" data-series-all>Select all</button>
+                <button type="button" class="btn btn--secondary btn--sm" data-series-none>Select none</button>
+            </div>
+            <ul class="review-quiz-series__grid" data-series-grid></ul>
+            <div class="review-quiz-series__more" data-series-more hidden>
+                <p data-series-more-text></p>
+                <button type="button" class="btn btn--secondary" data-series-show-all></button>
+            </div>
+            <div class="review-quiz-series__actions">
+                <button type="button" class="btn btn--secondary" data-series-only>Only this photo</button>
+                <button type="button" class="btn btn--primary" data-series-apply></button>
+            </div>
+        </form>
+    </dialog>
+</section>

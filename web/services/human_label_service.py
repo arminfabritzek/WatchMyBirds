@@ -175,6 +175,29 @@ def full_image_absence_blocker(conn: sqlite3.Connection, filename: str) -> str |
     return None
 
 
+def _origin_suffix(data: dict) -> str:
+    """Tag quiz answers in their source reference; never copy client text into it."""
+    origin = data.get("origin")
+    if origin is None:
+        return ""
+    if origin == "quiz":
+        return "|quiz"
+    if origin == "quiz_series":
+        quiz_ref = data.get("quiz_answer_ref")
+        uuid_hex = (
+            quiz_ref.removeprefix("answer:")[:32] if isinstance(quiz_ref, str) else ""
+        )
+        if (
+            isinstance(quiz_ref, str)
+            and quiz_ref.startswith("answer:")
+            and len(uuid_hex) == 32
+            and all(char in "0123456789abcdef" for char in uuid_hex)
+        ):
+            return f"|quiz-series:{uuid_hex}"
+        raise HumanLabelError("answer origin needs the quiz answer reference")
+    raise HumanLabelError("answer origin is invalid")
+
+
 def apply_answer_request(
     conn: sqlite3.Connection, data: dict, *, app_version: str = ""
 ) -> dict:
@@ -239,7 +262,8 @@ def apply_answer_request(
     if data.get("species_key") is not None and not isinstance(data["species_key"], str):
         raise HumanLabelError("answer species is invalid")
     provenance = _ui_provenance(
-        source_ref="answer:" + uuid4().hex, app_version=app_version
+        source_ref="answer:" + uuid4().hex + _origin_suffix(data),
+        app_version=app_version,
     )
     fact_ids = []
     for image_filename, did in targets:

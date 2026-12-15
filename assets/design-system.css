@@ -9128,6 +9128,13 @@ button.wm-bird-editor__box-label-name,
         bottom: calc(var(--tab-space, 0px) + 12px);
         max-width: none;
     }
+
+    /* The homepage quiz keeps its answer buttons low on the screen; there the
+       Undo toast sits under the app bar so the next answer stays tappable. */
+    body:has(#reviewQuiz:not([hidden])) .wm-toast-container {
+        top: calc(var(--appbar-height, 64px) + 8px);
+        bottom: auto;
+    }
 }
 
 /* ── Bootstrap overrides: theme-aware card-headers, badges, forms ── */

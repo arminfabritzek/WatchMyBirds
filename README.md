@@ -392,6 +392,7 @@ internet-exposed environment.
 **Data sources**
 
 - **[Wikipedia](https://www.wikipedia.org/)**: linked from each species for further reading. Wikipedia content is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- **[Wikimedia Commons](https://commons.wikimedia.org/)**: example photos in the homepage quiz, bundled with the app under CC0, public domain, CC BY or CC BY-SA. Photographer and licence of each photo are shown next to it and listed in [`assets/reference_species/CREDITS.md`](assets/reference_species/CREDITS.md).
 - **[Open-Meteo](https://open-meteo.com/)**: weather data via the Open-Meteo API, available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **[iNaturalist](https://www.inaturalist.org/)**: localized common-name enrichment for the extended bird species catalog. See [`docs/EXTENDED_SPECIES_CATALOG_POLICY.md`](docs/EXTENDED_SPECIES_CATALOG_POLICY.md) for the taxonomy policy.
 

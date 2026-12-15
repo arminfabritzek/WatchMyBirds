@@ -84,6 +84,72 @@ def create_square_crop(
     return square_crop
 
 
+def context_crop_box(
+    width: int,
+    height: int,
+    bbox: tuple[float, float, float, float],
+    *,
+    margin: float = 0.35,
+    aspect: float = 4 / 3,
+    min_width: int = 320,
+) -> tuple[int, int, int, int]:
+    """Pixel box ``(x1, y1, x2, y2)`` around a fractional bbox ``(x, y, w, h)``.
+
+    The box keeps ``aspect``, adds ``margin`` of the bird's size as context,
+    is at least ``min_width`` wide (a tiny bird keeps some surroundings rather
+    than being blown up), and is shifted, not padded, to stay inside the image.
+    The whole bird box always stays inside the crop.
+    """
+    bx, by, bw, bh = (float(value) for value in bbox)
+    center_x = (bx + bw / 2) * width
+    center_y = (by + bh / 2) * height
+    crop_w = max(bw * width * (1 + margin), bh * height * (1 + margin) * aspect)
+    crop_w = max(crop_w, float(min_width))
+    crop_h = crop_w / aspect
+    if crop_w > width:
+        crop_w, crop_h = float(width), width / aspect
+    if crop_h > height:
+        crop_w, crop_h = min(height * aspect, float(width)), float(height)
+    # A bird larger than the frame allows at ``aspect`` is never cut off; the
+    # crop then leaves the aspect and the page letterboxes it.
+    crop_w = max(crop_w, min(float(width), bw * width))
+    crop_h = max(crop_h, min(float(height), bh * height))
+    x1 = min(max(center_x - crop_w / 2, 0.0), width - crop_w)
+    y1 = min(max(center_y - crop_h / 2, 0.0), height - crop_h)
+    return round(x1), round(y1), round(x1 + crop_w), round(y1 + crop_h)
+
+
+def encode_context_crop(
+    image_path: str | Path,
+    bbox: tuple[float, float, float, float],
+    *,
+    max_width: int = 1280,
+    quality: int = 86,
+) -> bytes | None:
+    """WebP of the bird with context at the source's own resolution.
+
+    Never upscales: a small crop stays small and the browser scales it once.
+    Returns ``None`` when the image cannot be read.
+    """
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        return None
+    height, width = image.shape[:2]
+    x1, y1, x2, y2 = context_crop_box(width, height, bbox)
+    crop = image[y1:y2, x1:x2]
+    if crop.size == 0:
+        return None
+    if crop.shape[1] > max_width:
+        scale = max_width / crop.shape[1]
+        crop = cv2.resize(
+            crop,
+            (max_width, max(1, round(crop.shape[0] * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    ok, encoded = cv2.imencode(".webp", crop, [int(cv2.IMWRITE_WEBP_QUALITY), quality])
+    return encoded.tobytes() if ok else None
+
+
 def generate_preview_thumbnail(
     original_path: str, output_path: str, size: int = 256
 ) -> bool:

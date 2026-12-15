@@ -71,7 +71,7 @@
         return 'Answer saved';
     }
 
-    function push(entry) {
+    function push(entry, defer) {
         var stack = readStack();
         stack.push({
             id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
@@ -84,20 +84,23 @@
         });
         writeStack(stack);
         syncButtons();
-        // Actions that reload announce after the reload; others right away.
-        setTimeout(function () { if (!unloading) announce(); }, STAY_MS);
+        // Actions that reload announce after the reload; others right away,
+        // unless the caller announces later (e.g. after closing a dialog).
+        if (!defer) setTimeout(function () { if (!unloading) announce(); }, STAY_MS);
     }
 
     function record(kind, body, data, label) {
+        var message = label && label.message;
+        var defer = !!(label && label.defer);
         if (kind === 'answer') {
             if (!data || typeof data.answer_ref !== 'string') return;
-            push({ kind: 'answer', ref: data.answer_ref, message: label || describeAnswer(body || {}) });
+            push({ kind: 'answer', ref: data.answer_ref, message: message || describeAnswer(body || {}) }, defer);
             return;
         }
         var ids = body && Array.isArray(body.detection_ids) ? body.detection_ids : [];
         // Whole-photo moves cannot be restored by object IDs; leave them out.
         if (!ids.length || (body.image_filenames && body.image_filenames.length)) return;
-        push({ kind: 'trash', ids: ids.slice(), message: label || objects(ids.length) + ' moved to Trash' });
+        push({ kind: 'trash', ids: ids.slice(), message: message || objects(ids.length) + ' moved to Trash' }, defer);
     }
 
     function captureActive() {
@@ -164,10 +167,10 @@
         request(entry).then(function () {
             removeEntry(entry.id);
             busy = false;
-            if (typeof undoneHandler === 'function') {
+            // A handler that returns false leaves the refresh to a reload.
+            if (typeof undoneHandler === 'function' && undoneHandler(entry) !== false) {
                 syncButtons();
                 if (window.wmToast) window.wmToast('Undone: ' + entry.message, 'success', 4000);
-                undoneHandler(entry);
                 return;
             }
             try {
@@ -228,9 +231,14 @@
     }
 
     window.wmUndo = {
-        /* Names the next recorded action, e.g. "3 objects confirmed as Blaumeise". */
-        label: function (message) { pendingLabel = message ? String(message) : null; },
+        /* Names the next recorded action, e.g. "3 objects confirmed as Blaumeise".
+         * options.defer: do not announce yet; the caller calls announce(). */
+        label: function (message, options) {
+            pendingLabel = message ? { message: String(message), defer: !!(options && options.defer) } : null;
+        },
+        announce: function () { announce(); },
         /* Pages that stay after an undo (no reload) refresh themselves here. */
+        /* handler(entry) refreshes the page part itself; return false to reload instead. */
         onUndone: function (handler) { undoneHandler = handler; },
         undoLast: undoLast
     };

@@ -10,7 +10,9 @@ inference library. This is independent of the optional installation reports belo
 
 The web interface serves its scripts and styles from your installation and uses
 system fonts. Opening a page does not request assets from Google Fonts or a CDN.
-External links, such as Wikipedia and GitHub, connect to those sites when opened.
+The example photos in the homepage quiz are part of the installation, too.
+External links, such as Wikipedia, GitHub and the Wikimedia Commons credit links
+next to those photos, connect to those sites when opened.
 
 The separate optional traffic to the WatchMyBirds operator is a voluntary
 installation report that helps us understand adoption, with a separate choice for usage and diagnostic summaries. **It is off by
