@@ -447,6 +447,176 @@ def retract_answer(
     ]
 
 
+UNDO_SOURCE_PREFIX = "undo:"
+
+
+class UndoConflict(HumanLabelError):
+    """Raised when an answer can no longer be undone as a whole."""
+
+
+@dataclass(frozen=True)
+class UndoResult:
+    fact_ids: list[int]
+    detection_ids: list[int]
+    image_filenames: list[str]
+    box_corrected_detection_ids: list[int]
+
+
+def _undo_target_order(item: tuple[sqlite3.Row, sqlite3.Row | None]) -> tuple:
+    head, restore = item
+    # Withdrawals first and image facts before object facts, so a restored
+    # bird-presence never collides with a statement that is about to go.
+    # A derived bird-presence is restored before its species fact because
+    # retract_answer finds it as the latest presence fact before that one.
+    return (
+        restore is not None,
+        head["scope"] != "image",
+        head["fact_type"] != "bird_presence",
+        head["fact_id"],
+    )
+
+
+def undo_answer(
+    conn: sqlite3.Connection,
+    answer_ref: str,
+    provenance: LabelProvenance,
+) -> UndoResult:
+    """Undo one recorded answer by restoring what it replaced.
+
+    Every fact the answer wrote, its derived bird-presence included, goes back
+    to its predecessor: an asserted predecessor is appended again, otherwise
+    the axis is withdrawn. Nothing is deleted. When any of those facts has
+    since been replaced by another action, nothing is written. The caller owns
+    the transaction.
+    """
+    ref = (answer_ref or "").strip()
+    if not ref.startswith("answer:") or "|derived:" in ref:
+        raise HumanLabelError("Undo reference is invalid")
+    rows = conn.execute(
+        """
+        SELECT f.*, s.scope, s.image_filename, s.detection_id,
+               (SELECT successor.source_ref FROM human_label_facts successor
+                 WHERE successor.supersedes_fact_id = f.fact_id) AS successor_ref
+        FROM human_label_facts f
+        JOIN label_subjects s ON s.subject_id = f.subject_id
+        WHERE f.source_ref IN (?, ?)
+        ORDER BY f.fact_id
+        """,
+        (ref, _derived_source_ref(ref)),
+    ).fetchall()
+    if not rows:
+        raise UndoConflict("Undo found nothing to restore")
+
+    groups: dict[tuple[int, str], list[sqlite3.Row]] = {}
+    for row in rows:
+        groups.setdefault((int(row["subject_id"]), str(row["fact_type"])), []).append(
+            row
+        )
+
+    undo_marker = f"|of:{ref}"
+
+    def undone_by_this(successor_ref: str) -> bool:
+        base = successor_ref.split("|derived:")[0]
+        return base.startswith(UNDO_SOURCE_PREFIX) and base.endswith(undo_marker)
+
+    replaced = [
+        group[-1] for group in groups.values() if group[-1]["successor_ref"] is not None
+    ]
+    if replaced:
+        changed = {
+            (row["image_filename"], row["detection_id"])
+            for row in replaced
+            if not undone_by_this(str(row["successor_ref"]))
+        }
+        if not changed:
+            raise UndoConflict("Undo was already applied")
+        count = len(changed)
+        noun, pronoun = ("object was", "it") if count == 1 else ("objects were", "them")
+        raise UndoConflict(
+            f"Undo is not possible: {count} {noun} answered again since. "
+            f"Correct {pronoun} under Done."
+        )
+
+    plan: list[tuple[sqlite3.Row, sqlite3.Row | None]] = []
+    for group in groups.values():
+        head = group[-1]
+        predecessor_id = group[0]["supersedes_fact_id"]
+        predecessor = (
+            conn.execute(
+                "SELECT * FROM human_label_facts WHERE fact_id = ?",
+                (int(predecessor_id),),
+            ).fetchone()
+            if predecessor_id is not None
+            else None
+        )
+        if predecessor is not None and predecessor["assertion_state"] != "asserted":
+            predecessor = None
+        if predecessor is None and head["assertion_state"] != "asserted":
+            continue
+        plan.append((head, predecessor))
+
+    undo_ref = f"{UNDO_SOURCE_PREFIX}{uuid.uuid4().hex}{undo_marker}"
+    fact_ids: list[int] = []
+    for head, restore in sorted(plan, key=_undo_target_order):
+        if restore is None:
+            fact_ids.append(
+                append_fact(
+                    conn,
+                    subject_id=int(head["subject_id"]),
+                    fact_type=str(head["fact_type"]),
+                    answer_value=None,
+                    assertion_state="retracted",
+                    provenance=replace(provenance, source_ref=undo_ref),
+                )
+            )
+            continue
+        bbox = (
+            BBox(
+                float(restore["bbox_x"]),
+                float(restore["bbox_y"]),
+                float(restore["bbox_w"]),
+                float(restore["bbox_h"]),
+            )
+            if restore["bbox_x"] is not None
+            else None
+        )
+        derived = DERIVED_FROM_SPECIES_ANSWER in str(restore["source_ref"] or "")
+        fact_ids.append(
+            append_fact(
+                conn,
+                subject_id=int(head["subject_id"]),
+                fact_type=str(head["fact_type"]),
+                answer_value=restore["answer_value"],
+                species_key=restore["species_key"],
+                bbox=bbox,
+                provenance=replace(
+                    provenance,
+                    source_ref=_derived_source_ref(undo_ref) if derived else undo_ref,
+                ),
+            )
+        )
+
+    return UndoResult(
+        fact_ids=fact_ids,
+        detection_ids=sorted(
+            {
+                int(row["detection_id"])
+                for row in rows
+                if row["detection_id"] is not None
+            }
+        ),
+        image_filenames=sorted({str(row["image_filename"]) for row in rows}),
+        box_corrected_detection_ids=sorted(
+            {
+                int(row["detection_id"])
+                for row in rows
+                if row["detection_id"] is not None
+                and row["fact_type"] == "bbox_correction"
+            }
+        ),
+    )
+
+
 def retract_species_identity(
     conn: sqlite3.Connection,
     *,

@@ -226,9 +226,11 @@
             var container = document.getElementById('wmToastContainer');
             var ICONS = { success: '✓', error: '✕', info: 'ℹ' };
 
-            window.wmToast = function (message, type, durationMs) {
+            /* options.actionLabel + options.onAction add one button, e.g. Undo. */
+            window.wmToast = function (message, type, durationMs, options) {
                 type = type || 'info';
                 durationMs = durationMs || 3500;
+                options = options || {};
 
                 // Build via DOM APIs so user-supplied "message" lands
                 // in textContent, not parsed as markup.
@@ -254,6 +256,14 @@
 
                 toast.appendChild(iconSpan);
                 toast.appendChild(textSpan);
+                var actionButton = null;
+                if (options.actionLabel && typeof options.onAction === 'function') {
+                    actionButton = document.createElement('button');
+                    actionButton.type = 'button';
+                    actionButton.className = 'wm-toast__action';
+                    actionButton.textContent = String(options.actionLabel);
+                    toast.appendChild(actionButton);
+                }
                 toast.appendChild(closeButton);
                 toast.appendChild(progressBar);
 
@@ -267,12 +277,20 @@
                 }
 
                 closeBtn.addEventListener('click', dismiss);
+                if (actionButton) {
+                    actionButton.addEventListener('click', function () {
+                        actionButton.disabled = true;
+                        options.onAction();
+                        dismiss();
+                    });
+                }
                 timer = setTimeout(dismiss, durationMs);
 
                 container.appendChild(toast);
             };
         })();
     </script>
+    <script src="/assets/js/undo_stack.js?v={{ asset_version }}"></script>
 </body>
 
 </html>

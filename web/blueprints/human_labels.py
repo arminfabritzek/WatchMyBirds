@@ -273,3 +273,36 @@ def label_answer():
         return jsonify(status="error", message=message), 409
     except sqlite3.IntegrityError:
         return jsonify(status="error", message="Label answer rejected"), 409
+
+
+@human_labels_bp.route("/api/labels/undo", methods=["POST"])
+@login_required
+def label_undo():
+    """Undo one earlier answer by its answer reference."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(status="error", message="invalid request"), 400
+    try:
+        with db_service.closing_connection() as conn:
+            result = human_label_service.undo_answer_request(
+                conn, data, app_version=_shared.get("app_version", "")
+            )
+        if result["targets"]:
+            # An undone box correction must take the crop back with it.
+            with db_service.closing_connection() as conn:
+                paths = PathManager(str(_shared["output_dir"]))
+                human_label_service.refresh_answer_thumbnails(
+                    conn, result["targets"], paths
+                )
+        result.pop("targets")
+        gallery_service.invalidate_cache()
+        return jsonify(status="success", **result)
+    except (HumanLabelError, ValueError) as exc:
+        message = safe_validation_message(
+            exc,
+            allowed_prefixes=("Undo ", "bird-presence "),
+            fallback="Undo rejected",
+        )
+        return jsonify(status="error", message=message), 409
+    except sqlite3.IntegrityError:
+        return jsonify(status="error", message="Undo rejected"), 409

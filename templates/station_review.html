@@ -6,6 +6,7 @@
     <span class="page-control-bar__title">Review</span>
     {% include 'partials/station_filters.html' %}
     <span>{{ total_items }} {{ 'answered' if answered else 'open' }} objects</span>
+    <button type="button" class="btn btn--secondary" data-undo-last hidden>Undo last action</button>
 </nav>
 <p class="station-intro">{% if answered %}Completed answers are kept here for reference. Open a photo only if you want to correct an answer.{% else %}Check the proposed bird in each photo. Confirm its species, choose another species, Bird · species unknown, or No bird. Your answer completes that object.{% endif %}</p>
 {% include 'partials/review_tabs.html' %}

@@ -211,22 +211,36 @@
         if (unresolvedBtn) unresolvedBtn.disabled = !scope || !scope.count;
     }
 
+    function objectCount(count) {
+        return count + (count === 1 ? ' object' : ' objects');
+    }
+
+    function answerSummary(count, action, verb, speciesName) {
+        if (action === 'no_bird') return objectCount(count) + ' marked No bird';
+        if (action === 'unknown') return objectCount(count) + ' marked Bird · species unknown';
+        return objectCount(count) + (verb === 'relabel_event' ? ' set to ' : ' confirmed as ') + speciesName;
+    }
+
     async function answerOrdinaryEvent(card, button, verb) {
         if (card.dataset.saving) return;
         const scope = getCardScopeIds(card);
         if (!scope.count) return;
         let species = card.dataset.species || '';
+        const speciesEl = card.querySelector('.review-grid__card-species');
+        let speciesName = speciesEl ? speciesEl.textContent.trim() : species;
         if (verb === 'relabel_event') {
             const chosen = await window.WmSpeciesPicker.pickSpecies({
                 currentSpecies: species, detectionId: scope.ids[0], title: 'Choose species for selected objects'
             });
             if (!chosen || !chosen.scientific) return;
             species = chosen.scientific;
+            speciesName = chosen.common || chosen.scientific;
         }
         const action = verb === 'no_bird_event' ? 'no_bird' : verb === 'unresolved_event' ? 'unknown' : 'species';
         card.dataset.saving = '1';
         button.disabled = true;
         try {
+            if (window.wmUndo) window.wmUndo.label(answerSummary(scope.count, action, verb, speciesName));
             await postJson('/api/labels/answer', { detection_ids: scope.ids, review_only: true,
                 ...(action === 'no_bird' ? { object_bird_presence: 'absent' }
                     : { species_identity: action === 'unknown' ? 'unknown' : 'corrected',
@@ -251,6 +265,7 @@
         card.dataset.saving = '1';
         button.disabled = true;
         try {
+            if (window.wmUndo) window.wmUndo.label(objectCount(scope.count) + ' moved to Trash');
             await postJson('/api/trash/move', { detection_ids: scope.ids });
             resetReviewSelection();
             window.location.reload();

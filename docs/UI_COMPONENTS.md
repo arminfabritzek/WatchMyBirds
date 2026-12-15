@@ -1220,6 +1220,27 @@ The full-image no-bird action remains in the shared viewer with its safety gate.
 Move to Trash confirms the selected objects, or all open objects in that event,
 then uses `/api/trash/move`; it creates no bird-presence or species answer.
 
+**Undo.** On pages with **Undo last action** (Review Open and Done) every
+successful `POST /api/labels/answer` and `/api/trash/move` with object IDs goes
+on an Undo list, whichever control sent it: card, tile toolbox or detail modal
+(`assets/js/undo_stack.js` wraps `fetch`; `sessionStorage`, at most five
+entries, each for 30 minutes, because most actions reload the page). Card
+actions name themselves with `wmUndo.label()`; other actions get a generic
+description. Moving whole photos to Trash is not on the list. After the reload a toast
+names the action, for example "3 objects confirmed as Blaumeise", with an Undo
+button for 10 seconds. Afterwards **Undo last action** in the Review Desk bar undoes
+the newest entry, repeatedly if needed. An answer is undone through
+`POST /api/labels/undo` with the `answer_ref` that `/api/labels/answer` returned:
+every fact of that answer goes back to what it replaced (an earlier answer is
+restored, otherwise the axis is withdrawn), appended with an `undo:…|of:<answer_ref>`
+source reference. If any of those objects was answered again since, the server
+changes nothing and the toast says so; corrections then happen under Done. Trash is
+undone through `/api/trash/restore` with the moved IDs. A page that stays after
+the action shows the toast right away; a page that registers `wmUndo.onUndone()`
+refreshes itself instead of reloading after an undo. `window.wmToast(message,
+type, durationMs, {actionLabel, onAction})` provides the button; on phones toasts
+sit above the bottom navigation.
+
 Cards keep the shared viewer, toolbox and species colour. Selection clears after
 a successful answer or trash action and when leaving or restoring the page.
 Cancelled or failed actions keep the current selection. Shift-click anchors

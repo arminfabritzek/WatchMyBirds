@@ -376,3 +376,71 @@ def test_review_pagination_keyboard_never_answers_objects(
     expect(page.locator(".wm-modal.show")).to_have_count(0)
     with closing_connection() as conn:
         assert conn.execute("SELECT COUNT(*) FROM human_label_facts").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_review_undo_reopens_answers_and_restores_trash(
+    review_page: Any, width: int
+) -> None:
+    from playwright.sync_api import expect
+
+    page = review_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.reload()
+    with page.expect_navigation(wait_until="load"):
+        _card(page, 201).get_by_role(
+            "button", name="Confirm species", exact=True
+        ).click()
+    toast = page.locator(".wm-toast").filter(has_text="3 objects confirmed as")
+    expect(toast).to_be_visible()
+    undo_last = page.get_by_role("button", name="Undo last action", exact=True)
+    expect(undo_last).to_be_visible()
+    with page.expect_navigation(wait_until="load"):
+        toast.get_by_role("button", name="Undo", exact=True).click()
+    expect(
+        page.locator(".wm-toast").filter(has_text="Undone: 3 objects")
+    ).to_be_visible()
+    expect(undo_last).to_be_hidden()
+    expect(page.locator('.review-grid__tile[data-detection-id="201"]')).to_have_count(1)
+    with closing_connection() as conn:
+        assert not conn.execute("SELECT 1 FROM current_human_label_facts").fetchone()
+
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_navigation(wait_until="load"):
+        _card(page, 101).get_by_role("button", name="Move to Trash", exact=True).click()
+    expect(page.locator('.review-grid__tile[data-detection-id="101"]')).to_have_count(0)
+    with page.expect_navigation(wait_until="load"):
+        undo_last.click()
+    expect(page.locator('.review-grid__tile[data-detection-id="101"]')).to_have_count(1)
+    with closing_connection() as conn:
+        assert {
+            row[0]
+            for row in conn.execute(
+                "SELECT detection_id FROM detections WHERE status='rejected'"
+            )
+        } == set()
+
+
+def test_review_undo_records_answers_from_other_controls(review_page: Any) -> None:
+    from playwright.sync_api import expect
+
+    page = review_page
+    page.evaluate(
+        """() => fetch('/api/labels/answer', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({detection_ids: [101], species_identity: 'corrected',
+                                  species_key: 'Parus_major'})
+        })"""
+    )
+    toast = page.locator(".wm-toast").filter(has_text="1 object set to Parus major")
+    expect(toast).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Undo last action", exact=True)
+    ).to_be_visible()
+    with page.expect_navigation(wait_until="load"):
+        toast.get_by_role("button", name="Undo", exact=True).click()
+    with closing_connection() as conn:
+        assert not conn.execute(
+            "SELECT 1 FROM current_human_label_facts WHERE detection_id = 101"
+        ).fetchone()

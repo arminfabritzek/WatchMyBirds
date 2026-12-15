@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Undo in Review.** After an answer or Move to Trash in Review, from an
+  event card, a photo or its detail view, a message offers **Undo** for 10
+  seconds, and **Undo last action** stays in the Review bar for 30 minutes,
+  for up to five actions. Undo brings back exactly what was there
+  before, also an earlier answer, and keeps the history. If a photo was
+  answered again in the meantime, nothing changes and you correct it under
+  **Done**.
+
 - **Your favorites teach the station.** Each night the station learns from
   your starred photos which pictures you like, comparing every favorite with
   other photos of the same species from the same day. Once you have starred
@@ -60,6 +68,8 @@
 
 ### Fixed
 
+- Messages in dark mode are readable again, and on phones they appear at
+  the bottom above the navigation bar.
 - Photos no longer go missing when the station's image folder is reached
   through a symbolic link.
 - The nightly photo rating covers every photo of the day again: since the

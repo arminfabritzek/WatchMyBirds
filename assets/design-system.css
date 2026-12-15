@@ -9030,6 +9030,34 @@ button.wm-bird-editor__box-label-name,
     background: rgba(0, 0, 0, 0.05);
 }
 
+/* Optional action, e.g. Undo after a Review answer */
+.wm-toast__action {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 6px 14px;
+    border: 1px solid var(--action, var(--color-primary));
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--action, var(--color-primary));
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.wm-toast__action:hover {
+    background: var(--color-primary-light);
+}
+
+.wm-toast__action:focus-visible {
+    outline: 2px solid var(--action, var(--color-primary));
+    outline-offset: 2px;
+}
+
+.wm-toast__action:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
 /* Progress bar countdown */
 .wm-toast__progress {
     position: absolute;
@@ -9078,12 +9106,26 @@ button.wm-bird-editor__box-label-name,
     background: var(--color-secondary);
 }
 
-/* Mobile: full-width at bottom */
+/* Dark: the light gradients above would put light text on a pale tint */
+:root[data-theme="dark"] .wm-toast--success {
+    background: linear-gradient(135deg, var(--color-primary-light), var(--color-surface));
+}
+
+:root[data-theme="dark"] .wm-toast--error {
+    background: linear-gradient(135deg, #3f1d26, var(--color-surface));
+}
+
+:root[data-theme="dark"] .wm-toast--info {
+    background: linear-gradient(135deg, #18323f, var(--color-surface));
+}
+
+/* Mobile: full-width at the bottom, above the tab bar and within thumb reach */
 @media (max-width: 640px) {
     .wm-toast-container {
+        top: auto;
         left: 12px;
         right: 12px;
-        bottom: 12px;
+        bottom: calc(var(--tab-space, 0px) + 12px);
         max-width: none;
     }
 }

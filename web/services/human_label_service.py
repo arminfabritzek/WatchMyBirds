@@ -23,6 +23,7 @@ from core.human_label_core import (
     require_no_manual_birds,
     retract_answer,
     species_review_state,
+    undo_answer,
 )
 from core.human_label_core import original_model_proposal as original_model_proposal
 from core.human_label_core import (
@@ -299,6 +300,7 @@ def apply_answer_request(
     )
     return {
         "fact_ids": fact_ids,
+        "answer_ref": provenance.source_ref,
         "answered": len(targets),
         "targets": sorted(thumbnail_targets),
         "facts": fetch_current_facts(
@@ -306,6 +308,39 @@ def apply_answer_request(
         ),
         "review_state": states.get(targets[0][1]),
         "review_states": states,
+    }
+
+
+def undo_answer_request(
+    conn: sqlite3.Connection, data: dict, *, app_version: str = ""
+) -> dict:
+    """Undo one earlier answer as a whole, or change nothing."""
+    answer_ref = data.get("answer_ref")
+    if not isinstance(answer_ref, str) or not answer_ref.strip():
+        raise HumanLabelError("Undo reference is invalid")
+    conn.execute("BEGIN IMMEDIATE")
+    result = undo_answer(
+        conn,
+        answer_ref,
+        _ui_provenance(source_ref=None, app_version=app_version),
+    )
+    # Only an undone box correction changes the crop shown in Review.
+    boxes = result.box_corrected_detection_ids
+    targets = [
+        (str(row[0]), int(row[1]))
+        for start in range(0, len(boxes), 400)
+        for row in conn.execute(
+            "SELECT image_filename, detection_id FROM detections WHERE detection_id IN ("
+            + ",".join("?" for _ in boxes[start : start + 400])
+            + ")",
+            boxes[start : start + 400],
+        )
+    ]
+    return {
+        "fact_ids": result.fact_ids,
+        "undone": len(result.detection_ids) or len(result.image_filenames),
+        "targets": sorted(targets),
+        "review_states": fetch_detection_review_states(conn, result.detection_ids),
     }
 
 
