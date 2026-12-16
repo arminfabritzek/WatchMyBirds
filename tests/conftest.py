@@ -14,6 +14,8 @@ paths into the next:
   previous test's tmp_path.
 - The compute lease service is process-global and raises when a second
   ``init`` arrives with a different detection_manager.
+- The visitor quiz answer budget counts per address in memory, so every
+  local test visitor (127.0.0.1) would share one budget across the run.
 
 Individual test modules may still reset these themselves; doing so is
 harmless and stays compatible with the autouse fixture here.
@@ -51,6 +53,18 @@ def _count_ticker_figures_inline(monkeypatch: pytest.MonkeyPatch) -> None:
     from web.services import ticker_stats_service
 
     monkeypatch.setattr(ticker_stats_service, "start_background", lambda work: work())
+
+
+@pytest.fixture(autouse=True)
+def _fresh_guest_answer_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The visitor answer budget is in memory: one test's answers, not the run's."""
+    from web.services import review_quiz_service
+
+    monkeypatch.setattr(
+        review_quiz_service,
+        "guest_answer_limiter",
+        review_quiz_service.GuestAnswerLimiter(),
+    )
 
 
 @pytest.fixture(autouse=True)

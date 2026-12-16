@@ -1,7 +1,9 @@
 {# Review quiz: one open Review series at a time. The Settings decide whether
    it shows when logged in and when logged out. review_quiz.js fills it from
    /api/review/quiz/next and hides it when nothing is open. The model proposal
-   is never shown. A logged-out visitor's answer is only a note for the owner. #}
+   is never shown. No / Neither only rule the asked species out for this visit
+   (/api/review/quiz/not-species); the photo stays open in Review. A logged-out
+   visitor's answer is only a note for the owner. #}
 <section class="section section--stream-width review-quiz" id="reviewQuiz"
          data-undo-scope
          data-quiz-url="{{ url_for('review.review_quiz_next') }}"
@@ -30,10 +32,13 @@
                 <button type="button" class="btn btn--secondary" data-quiz-neither>Neither</button>
                 <button type="button" class="btn btn--secondary" data-quiz-skip>Not sure</button>
             </div>
+            {# No and Neither are complete answers; the other answers wait
+               behind this small link instead of a forced row. #}
+            <button type="button" class="review-quiz__more" data-quiz-more>Know what it is? Other answer…</button>
         </div>
 
         <div class="review-quiz__followup" data-quiz-followup hidden>
-            <p class="review-quiz__prompt" data-quiz-followup-prompt>Neither – what is it?</p>
+            <p class="review-quiz__prompt" data-quiz-followup-prompt>What is it?</p>
             <div class="review-quiz__followup-actions">
                 <button type="button" class="btn btn--secondary" data-quiz-pick>Choose species…</button>
                 <button type="button" class="btn btn--secondary" data-quiz-unknown>Bird · species unknown</button>

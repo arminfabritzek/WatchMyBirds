@@ -19,6 +19,15 @@ from core.guest_answers_core import (
     pending_guest_answers,
     record_guest_answer,
 )
+from core.quiz_rejections_core import (
+    OWNER,
+    RejectionError,
+    discard_guest_rejections,
+    guest_rejection,
+    pending_guest_rejections,
+    record_rejection,
+    withdraw_rejection,
+)
 from core.review_quiz_core import (
     MAX_EXCLUDED,
     MAX_RECENT_SERIES,
@@ -120,12 +129,20 @@ def next_question(
     exclude: Sequence[object] = (),
     has_static_example: Callable[[str], bool] = lambda species: False,
     rng: random.Random | None = None,
+    visitor: str | None = None,
 ) -> dict | None:
-    """Draw one open series and describe its question, or ``None``."""
+    """Draw one open series and describe its question, or ``None``.
+
+    ``visitor`` is a logged-out visitor's session name: their own "No" notes
+    count for them as well as the owner's.
+    """
     rng = rng or random.Random()
     topics = _bounded_topics(recent_topics)
     series = load_quiz_series(
-        conn, today=today, exclude=_bounded_ids(exclude, MAX_EXCLUDED)
+        conn,
+        today=today,
+        exclude=_bounded_ids(exclude, MAX_EXCLUDED),
+        visitor=visitor,
     )
     favorites_known = favorite_species(conn)
     chosen = draw_series(
@@ -270,7 +287,71 @@ def visitor_answers(conn: sqlite3.Connection) -> list[dict]:
 
 
 def visitor_answer_count(conn: sqlite3.Connection) -> int:
-    return pending_guest_answer_count(conn)
+    return pending_guest_answer_count(conn) + len(pending_guest_rejections(conn))
+
+
+def save_rejection(
+    conn: sqlite3.Connection,
+    *,
+    detection_id: int,
+    species_keys: object,
+    visitor: str | None = None,
+    accept: object = None,
+) -> str:
+    """Store a quiz "No"; raises ``RejectionError`` when refused.
+
+    With ``accept`` the owner takes over a waiting visitor note, which must
+    name the same photo and species.
+    """
+    accepted_ref = None
+    if accept is not None:
+        note = guest_rejection(conn, accept)
+        if note.detection_id != detection_id or set(note.species_keys) != set(
+            species_keys if isinstance(species_keys, list) else ()
+        ):
+            raise RejectionError("accepting writes the visitor note unchanged")
+        accepted_ref = note.rejection_ref
+    ref = record_rejection(
+        conn,
+        detection_id=detection_id,
+        species_keys=species_keys,
+        visitor=visitor,
+        accepted_ref=accepted_ref,
+    )
+    conn.commit()
+    return ref
+
+
+def withdraw_owner_rejection(conn: sqlite3.Connection, rejection_ref: object) -> None:
+    """Undo of the owner's quiz "No": the quiz may ask the species again."""
+    withdraw_rejection(conn, rejection_ref, answered_by=OWNER)
+    conn.commit()
+
+
+def visitor_rejections(conn: sqlite3.Connection) -> list[dict]:
+    """Waiting visitor "No" notes for the owner's list, newest first."""
+    return [
+        {
+            **asdict(note),
+            "thumbnail_url": photo_thumbnail_url(asdict(note)),
+            # What Accept writes as the owner's own "No" for this photo.
+            "accept": {
+                "detection_id": note.detection_id,
+                "species_keys": list(note.species_keys),
+                "accept": note.rejection_ref,
+            },
+            "visitor_tag": note.visitor[:6],
+        }
+        for note in pending_guest_rejections(conn)
+    ]
+
+
+def discard_visitor_rejections(
+    conn: sqlite3.Connection, rejection_refs: list[str] | None
+) -> int:
+    count = discard_guest_rejections(conn, rejection_refs)
+    conn.commit()
+    return count
 
 
 def discard_visitor_answers(

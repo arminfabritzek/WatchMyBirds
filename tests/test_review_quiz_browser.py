@@ -218,6 +218,50 @@ def _guest_answers() -> list[tuple[str, str | None]]:
         ]
 
 
+def _rejections() -> list[tuple[str, str]]:
+    with closing_connection() as conn:
+        return [
+            tuple(row)
+            for row in conn.execute(
+                """SELECT answered_by, species_key FROM quiz_species_rejections
+                WHERE withdrawn_at IS NULL ORDER BY species_key"""
+            )
+        ]
+
+
+@pytest.mark.parametrize(("width", "theme"), [(390, "light"), (1440, "dark")])
+def test_owner_no_is_one_click_keeps_the_photo_open_and_undoes(
+    quiz_page: tuple[Any, list[int]], width: int, theme: str
+) -> None:
+    api = pytest.importorskip("playwright.sync_api")
+    page, ids = quiz_page
+    page.set_viewport_size({"width": width, "height": 860})
+    page.evaluate(f"localStorage.setItem('wmb-theme', '{theme}')")
+    page.reload()
+    quiz = page.locator("#reviewQuiz")
+    quiz.wait_for(state="visible")
+    assert quiz.locator("[data-quiz-prompt]").inner_text() == "Which bird is this?"
+
+    quiz.get_by_role("button", name="Neither").click()
+    status = quiz.locator("[data-quiz-status]")
+    api.expect(status).to_contain_text("The photo stays open in Review.")
+    assert quiz.locator("[data-quiz-followup]").is_hidden()
+    assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
+    assert _rejections() == [("owner", "Columba_livia"), ("owner", "Columba_palumbus")]
+    assert _answered(ids) == 0
+    # Both species are ruled out for the whole visit: nothing is left to ask.
+    quiz.wait_for(state="hidden")
+
+    toast = page.locator(".wm-toast", has_text="1 photo: not")
+    toast.wait_for(state="visible")
+    toast.get_by_role("button", name="Undo").click()
+    page.locator(".wm-toast", has_text="Undone:").wait_for(state="visible")
+    assert _rejections() == []
+    # The undone "No" lets the quiz ask the visit again without a reload.
+    quiz.wait_for(state="visible")
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+
 @pytest.mark.parametrize(("width", "theme"), [(1440, "dark"), (390, "light")])
 def test_guest_answers_go_to_the_owner_without_labels(
     guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
@@ -243,18 +287,29 @@ def test_guest_answers_go_to_the_owner_without_labels(
 
     quiz.locator(".review-quiz__option").first.click()
     api.expect(status).to_have_text(THANKS)
-    quiz.get_by_role("button", name="Neither").click()
+    # Other answers wait behind a small link, not a forced row.
+    assert quiz.locator("[data-quiz-followup]").is_hidden()
+    quiz.locator("[data-quiz-more]").click()
     assert quiz.locator("[data-quiz-followup]").is_visible()
     # The species list needs the login, so visitors pick from what is shown.
     assert quiz.get_by_role("button", name="Choose species…").is_hidden()
     quiz.get_by_role("button", name="No bird").click()
     api.expect(status).to_have_text(THANKS)
+    # Neither alone is a complete answer: one click, no follow-up.
+    quiz.get_by_role("button", name="Neither").click()
+    api.expect(status).to_have_text(THANKS)
+    assert quiz.locator("[data-quiz-followup]").is_hidden()
     assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
     assert [url.split("/api/")[-1] for url in posts] == [
         "review/quiz/guest-answer",
         "review/quiz/guest-answer",
+        "review/quiz/not-species",
     ]
     assert _guest_answers() == [("guest", "species"), ("guest", "no_bird")]
+    assert _rejections() == [
+        ("guest", "Columba_livia"),
+        ("guest", "Columba_palumbus"),
+    ]
     assert _answered(ids) == 0
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 

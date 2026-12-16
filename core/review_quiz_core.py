@@ -29,6 +29,7 @@ from datetime import date, timedelta
 from urllib.parse import quote
 
 from core.events import build_bird_events
+from core.quiz_rejections_core import ruled_out as ruled_out_species
 from utils.db.browse import DAY, begin_browse, browse_source
 from utils.db.detections import effective_bbox_projection_sql
 from utils.image_ops import encode_context_crop
@@ -182,6 +183,14 @@ def local_candidates(geography_json: str | None) -> list[tuple[str, float]] | No
             continue
         candidates.append((species, float(weighted)))
     return sorted(candidates, key=lambda item: item[1], reverse=True)
+
+
+def _without(
+    candidates: list[tuple[str, float]] | None, ruled_out: set[str]
+) -> list[tuple[str, float]] | None:
+    if candidates is None or not ruled_out:
+        return candidates
+    return [item for item in candidates if item[0] not in ruled_out]
 
 
 def question_for(
@@ -341,8 +350,14 @@ def build_series(
     trusted_species: Iterable[str],
     exclude: Iterable[int] = (),
     precheck_confusions: Iterable[frozenset[str]] = (),
+    ruled_out: Mapping[int, Iterable[str]] | None = None,
 ) -> list[QuizSeries]:
-    """Group open Review rows into series exactly like Review's event cards."""
+    """Group open Review rows into series exactly like Review's event cards.
+
+    ``ruled_out`` holds the quiz "No" notes per photo. A species ruled out for
+    one photo is not asked again anywhere in that visit: the next photo of the
+    same visit almost always shows the same bird.
+    """
     trusted = set(trusted_species)
     confusions = set(precheck_confusions)
     excluded = set(exclude)
@@ -387,15 +402,26 @@ def build_series(
             )
             if not ranked:
                 continue
-            cover = ranked[0]
-            cover_id = int(cover["detection_id"])
-            question = question_for(
-                local_candidates(geography.get(cover_id)),
-                str(cover.get("proposed_species") or ""),
-                trusted,
-            )
-            if question is None:
+            not_these = {
+                str(species)
+                for row in members
+                for species in (ruled_out or {}).get(int(row["detection_id"]), ())
+            }
+            cover, question = None, None
+            # Only a "No" moves the question on to the visit's next photo.
+            for candidate in ranked if not_these else ranked[:1]:
+                candidate_id = int(candidate["detection_id"])
+                question = question_for(
+                    _without(local_candidates(geography.get(candidate_id)), not_these),
+                    str(candidate.get("proposed_species") or ""),
+                    trusted - not_these,
+                )
+                if question is not None:
+                    cover = candidate
+                    break
+            if cover is None or question is None:
                 continue
+            cover_id = int(cover["detection_id"])
             series.append(
                 QuizSeries(
                     cover_detection_id=cover_id,
@@ -532,8 +558,13 @@ def load_quiz_series(
     *,
     today: date,
     exclude: Iterable[int] = (),
+    visitor: str | None = None,
 ) -> list[QuizSeries]:
-    """Load open Review series of the last ``QUIZ_WINDOW_DAYS`` days."""
+    """Load open Review series of the last ``QUIZ_WINDOW_DAYS`` days.
+
+    The owner's quiz "No" notes always count; a visitor's only for that
+    visitor (``visitor`` is their session name).
+    """
     begin_browse(conn)
     source = browse_source(conn)
     cutoff = (today - timedelta(days=QUIZ_WINDOW_DAYS)).strftime("%Y%m%d")
@@ -576,6 +607,7 @@ def load_quiz_series(
         trusted_species=trusted_fallback_species(geography.values(), confirmations),
         exclude=exclude,
         precheck_confusions=load_precheck_confusions(conn),
+        ruled_out=ruled_out_species(conn, ids, visitor=visitor),
     )
 
 

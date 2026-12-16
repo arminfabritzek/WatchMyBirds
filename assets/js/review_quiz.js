@@ -342,7 +342,7 @@
                 (pictured ? compare : options).appendChild(optionButton(option));
             });
             neither.textContent = 'Neither';
-            followupPrompt.textContent = 'Neither – what is it?';
+            followupPrompt.textContent = 'What is it?';
         } else {
             var asked = next.options[0];
             prompt.textContent = 'Is this a ' + asked.name + '?';
@@ -354,9 +354,9 @@
                 answer({ species_identity: 'corrected', species_key: asked.species_key },
                     'set to ' + asked.name);
             }));
-            options.appendChild(textButton('No', openFollowup));
+            options.appendChild(textButton('No', function () { notSpecies(); }));
             neither.textContent = 'No';
-            followupPrompt.textContent = 'Not a ' + asked.name + ' – what is it?';
+            followupPrompt.textContent = 'What is it?';
         }
         neither.hidden = next.kind !== 'pair';
         root.hidden = false;
@@ -395,6 +395,44 @@
     function closeFollowup() {
         followup.hidden = true;
         questionBox.hidden = false;
+    }
+
+    /* No / Neither: the photo is not the asked species, nothing more. It stays
+     * open in Review; the quiz stops asking this visit about them. */
+    function notSpecies() {
+        if (busy || !question) return;
+        busy = true;
+        var current = question;
+        var names = current.options.map(function (option) { return option.name; });
+        var noted = 'Noted: not ' + names.join(' and not ') + '. The photo stays open in Review.';
+        setStatus('Saving…');
+        if (!guest && window.wmUndo) window.wmUndo.label('1 photo: not ' + names.join(', not '));
+        fetch('/api/review/quiz/not-species', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                detection_id: current.cover.detection_id,
+                species_keys: current.options.map(function (option) { return option.species_key; })
+            })
+        }).then(function (res) {
+            busy = false;
+            if (res.status === 429) {
+                setStatus('Too many answers for now. Please try again later.');
+                return;
+            }
+            if (!res.ok && res.status !== 409) {
+                setStatus('Unable to save the answer.');
+                return;
+            }
+            remember(current, false);
+            var done = !res.ok ? 'This photo was answered in the meantime.'
+                : guest ? 'Thank you! The station owner will check your answer.' : noted;
+            load().then(function () { setStatus(done); });
+        }).catch(function () {
+            busy = false;
+            setStatus('Unable to save the answer.');
+        });
     }
 
     function answer(payload, phrase) {
@@ -616,7 +654,8 @@
 
     // The species list behind Choose species… needs the login.
     if (guest) el('[data-quiz-pick]').hidden = true;
-    neither.addEventListener('click', openFollowup);
+    neither.addEventListener('click', function () { notSpecies(); });
+    el('[data-quiz-more]').addEventListener('click', openFollowup);
     el('[data-quiz-back]').addEventListener('click', closeFollowup);
     el('[data-quiz-skip]').addEventListener('click', function () {
         if (!question || busy) return;
@@ -646,6 +685,7 @@
         // An undone quiz answer reopens its photos: ask again without a reload.
         // Answers from other homepage controls reload as elsewhere.
         window.wmUndo.onUndone(function (entry) {
+            if (entry.kind === 'not_species') { setStatus(''); load(); return true; }
             if (entry.kind !== 'answer' || String(entry.ref).indexOf('|quiz') === -1) return false;
             load();
             return true;

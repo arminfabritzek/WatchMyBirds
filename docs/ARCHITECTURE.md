@@ -30,6 +30,7 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
         Geographic scoring never consumes or writes human label facts.
     *   `label_subjects` / `human_label_facts`: Explicit human assertions, separate from model outputs.
     *   `guest_quiz_answers`: Quiz answers from logged-out visitors (`answered_by = 'guest'`), notes for the owner only. No admission, retention, thinning, deletion, training or scorer code reads them; discarding keeps the row. Accepting one writes an ordinary owner answer to `human_label_facts` whose `source_ref` ends in `|quiz-guest:<guest_answer_id>`.
+    *   `quiz_species_rejections`: Quiz "No" / "Neither": this photo is not these species (`answered_by` owner or guest). Not an answer: the photo stays open in Review, and only the quiz reads the table, to stop asking that visit about a ruled-out species. Undo or discarding sets `withdrawn_at` and keeps the row. `human_label_facts` has no species-specific negative fact (`wrong` counts as an answer and carries no species).
     *   `manual_objects` / `manual_object_revisions`: Manually added birds and their revision history.
     *   `bird_add_requests`: Idempotent add-or-correct receipts; geometric matches require an explicit identity choice before writing.
     *   `station_event_reviews` / `station_event_review_members`: Unused legacy event assessments, retained without readers or writers.

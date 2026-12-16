@@ -1221,8 +1221,8 @@ Move to Trash confirms the selected objects, or all open objects in that event,
 then uses `/api/trash/move`; it creates no bird-presence or species answer.
 
 **Undo.** On pages with **Undo last action** (Review Open and Done) every
-successful `POST /api/labels/answer` and `/api/trash/move` with object IDs goes
-on an Undo list, whichever control sent it: card, tile toolbox or detail modal
+successful `POST /api/labels/answer` and `/api/trash/move` with object IDs (and
+the owner's quiz No, `/api/review/quiz/not-species`) goes on an Undo list, whichever control sent it: card, tile toolbox or detail modal
 (`assets/js/undo_stack.js` wraps `fetch`; `sessionStorage`, at most five
 entries, each for 30 minutes, because most actions reload the page). Card
 actions name themselves with `wmUndo.label()`; other actions get a generic
@@ -1314,8 +1314,18 @@ each threshold is one global constant with its measurement in
   classifier check described in `CREDITS.md` (then `"check"` is set and
   `species` is the classifier's own key, subspecies included), and an entry in
   `credits.json` and `CREDITS.md`. The enlarged view repeats the credit.
-- **Answers.** Neither / No opens Choose species…, Bird · species unknown,
-  No bird. The answer is saved for the asked photo with `review_only` and
+- **No / Neither.** One click, no follow-up: `POST
+  /api/review/quiz/not-species` stores "not these species" for the asked photo
+  in `quiz_species_rejections`, not as an answer. The photo stays open in
+  Review (not answered, not `Unknown_species`); nothing that admits, hides,
+  keeps, thins, deletes, exports or trains on a photo reads the table. The
+  quiz skips a ruled-out species for every photo of that visit and asks the
+  next candidate instead, or skips the visit. The owner's note is on the
+  shared Undo list (`/api/review/quiz/not-species/undo`), which withdraws it
+  (the row stays with `withdrawn_at`). A small "Know what it is? Other
+  answer…" link under the buttons opens Choose species…, Bird · species
+  unknown, No bird and Back.
+- **Answers.** The answer is saved for the asked photo with `review_only` and
   `origin: "quiz"` (`|quiz` in the source reference). Then a dialog (up to
   1100 px wide; tiles of at least 140 px on phones, 180 px from 768 px) offers
   the same answer for the other photos of the series: the first 24 tiles, then
@@ -1342,8 +1352,10 @@ each threshold is one global constant with its measurement in
 - **Logged out.** The card carries `data-quiz-guest` and the line "Your answers
   go to the station owner, who checks them before anything changes." with an
   **Owner login** link. A visitor answers one photo at a time: a species,
-  Bird · species unknown or No bird (Choose species… is hidden, its list needs
-  the login). `POST /api/review/quiz/guest-answer` stores it in
+  No / Neither, or behind the small link Bird · species unknown or No bird
+  (Choose species… is hidden, its list needs the login). A visitor's No /
+  Neither is stored in `quiz_species_rejections` with `answered_by = 'guest'`
+  and the visitor's session name; it steers only that visitor's questions. `POST /api/review/quiz/guest-answer` stores it in
   `guest_quiz_answers` (`answered_by = 'guest'`, a random session name in
   `visitor`, never an address), apart from `human_label_facts`; then the status
   thanks the visitor and the next photo comes. Only a photo the quiz showed
@@ -1371,6 +1383,11 @@ each threshold is one global constant with its measurement in
   already answered or the visitor answer discarded. Discarding sets
   `discarded_at` on waiting answers only and keeps the row; a photo the owner
   answered leaves the list by itself, and an undone answer brings it back.
+  A visitor's No / Neither is listed as "Not …" with "photo stays open";
+  its Accept posts the same photo and species with `accept` (the visitor
+  note's reference) to `/api/review/quiz/not-species`, which stores the
+  owner's own note (`accepted_ref`) and keeps the photo open. Undo withdraws
+  it and the visitor note waits again.
 
 ## 6d. Species colour coding
 

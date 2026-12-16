@@ -2,7 +2,9 @@
  * answer through /api/labels/answer, so the shared Undo list records it like
  * any answer. One photo at a time, and only once its photo is shown; there is
  * no Accept all. Undo reloads the page (the shared default), which lists the
- * reopened photo's visitor answers again. */
+ * reopened photo's visitor answers again. A visitor's "Not …" note goes to
+ * /api/review/quiz/not-species instead: the photo stays open, so other
+ * answers on it keep waiting. */
 (function () {
     'use strict';
 
@@ -45,8 +47,12 @@
         var body = JSON.parse(button.dataset.accept);
         button.disabled = true;
         status.textContent = 'Saving…';
-        if (window.wmUndo) window.wmUndo.label('1 photo set to ' + button.dataset.label + ' (visitor answer)');
-        fetch('/api/labels/answer', {
+        var note = button.hasAttribute('data-not-species');
+        if (window.wmUndo) {
+            window.wmUndo.label(note ? '1 photo: ' + button.dataset.label + ' (visitor answer)'
+                : '1 photo set to ' + button.dataset.label + ' (visitor answer)');
+        }
+        fetch(note ? '/api/review/quiz/not-species' : '/api/labels/answer', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
@@ -58,6 +64,10 @@
                     return;
                 }
                 if (!res.ok || data.status === 'error') throw new Error(data.message || 'HTTP ' + res.status);
+                if (note) {
+                    close(item, 'Accepted. The photo stays open in Review.');
+                    return;
+                }
                 close(item, 'Accepted as your answer.');
                 // Other visitors' answers on the same photo wait no longer.
                 root.querySelectorAll('[data-visitor-answer][data-detection-id="' + item.dataset.detectionId + '"]')

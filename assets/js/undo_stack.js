@@ -1,7 +1,8 @@
 /* Undo for Review actions.
  *
  * On pages that offer Undo ([data-undo-last] or [data-undo-scope]) every
- * successful POST to /api/labels/answer or /api/trash/move is recorded, so
+ * successful POST to /api/labels/answer, /api/trash/move or the owner's quiz
+ * "No" (/api/review/quiz/not-species) is recorded, so
  * "Undo last action" always means the newest action, whichever control made
  * it. Callers may name the action first with wmUndo.label(message).
  *
@@ -33,7 +34,8 @@
             var now = Date.now();
             return raw.filter(function (entry) {
                 return entry && typeof entry.at === 'number' && now - entry.at < MAX_AGE_MS
-                    && (entry.kind === 'answer' ? typeof entry.ref === 'string'
+                    && (entry.kind === 'answer' || entry.kind === 'not_species'
+                        ? typeof entry.ref === 'string'
                         : entry.kind === 'trash' && Array.isArray(entry.ids) && entry.ids.length);
             });
         } catch (error) {
@@ -92,6 +94,12 @@
     function record(kind, body, data, label) {
         var message = label && label.message;
         var defer = !!(label && label.defer);
+        if (kind === 'not_species') {
+            // Only the owner's quiz "No" comes back with a reference.
+            if (!data || typeof data.rejection_ref !== 'string') return;
+            push({ kind: 'not_species', ref: data.rejection_ref, message: message || '1 photo: not this species' }, defer);
+            return;
+        }
         if (kind === 'answer') {
             if (!data || typeof data.answer_ref !== 'string') return;
             push({ kind: 'answer', ref: data.answer_ref, message: message || describeAnswer(body || {}) }, defer);
@@ -116,7 +124,8 @@
             try { path = new URL(url, window.location.href).pathname; } catch (error) { path = url; }
             var kind = method !== 'POST' ? null
                 : path === '/api/labels/answer' ? 'answer'
-                : path === '/api/trash/move' ? 'trash' : null;
+                : path === '/api/trash/move' ? 'trash'
+                : path === '/api/review/quiz/not-species' ? 'not_species' : null;
             if (!kind || !captureActive()) return originalFetch.apply(this, arguments);
             var label = pendingLabel;
             pendingLabel = null;
@@ -141,8 +150,10 @@
     }
 
     function request(entry) {
-        var url = entry.kind === 'trash' ? '/api/trash/restore' : '/api/labels/undo';
-        var body = entry.kind === 'trash' ? { detection_ids: entry.ids } : { answer_ref: entry.ref };
+        var url = entry.kind === 'trash' ? '/api/trash/restore'
+            : entry.kind === 'not_species' ? '/api/review/quiz/not-species/undo' : '/api/labels/undo';
+        var body = entry.kind === 'trash' ? { detection_ids: entry.ids }
+            : entry.kind === 'not_species' ? { rejection_ref: entry.ref } : { answer_ref: entry.ref };
         return originalFetch(url, {
             method: 'POST',
             credentials: 'same-origin',

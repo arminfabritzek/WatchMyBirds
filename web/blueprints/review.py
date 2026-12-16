@@ -25,6 +25,7 @@ from flask import (
 from config import get_config
 from core.events import build_bird_events
 from core.guest_answers_core import GuestAnswerError
+from core.quiz_rejections_core import RejectionError
 from logging_config import get_logger
 from utils.db import fetch_sibling_detections
 from utils.review_metadata import (
@@ -1071,6 +1072,7 @@ def review_quiz_next() -> Response:
             recent_series=_quiz_list_arg("recent_series"),
             exclude=_quiz_list_arg("exclude"),
             has_static_example=has_static_example,
+            visitor=_session_visitor() if guest else None,
         )
     if question is not None and guest:
         question = review_quiz_service.for_guest(question)
@@ -1163,25 +1165,116 @@ def review_quiz_guest_answer() -> tuple[Response, int] | Response:
     return jsonify(status="success")
 
 
+def _session_visitor() -> str | None:
+    """The visitor name this session already has; never a new one."""
+    current = session.get(review_quiz_service.GUEST_VISITOR_KEY)
+    if current and review_quiz_service.visitor_token(current) == current:
+        return str(current)
+    return None
+
+
+@review_bp.route("/api/review/quiz/not-species", methods=["POST"])
+def review_quiz_not_species() -> tuple[Response, int] | Response:
+    """Quiz "No" / "Neither": the photo is not these species, nothing more.
+
+    The photo stays open in Review. The owner's note returns a
+    ``rejection_ref`` for Undo; a logged-out visitor's note (only while
+    ``REVIEW_QUIZ_LOGGED_OUT`` is on, for a photo the quiz showed this session,
+    within the visitor budget) is marked ``guest`` and waits for the owner.
+    """
+    owner = bool(session.get("authenticated"))
+    if not owner and not review_quiz_service.quiz_visible(logged_in=False):
+        abort(404)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    # Accepting a visitor note works whatever the quiz settings say.
+    if (
+        owner
+        and body.get("accept") is None
+        and not review_quiz_service.quiz_visible(logged_in=True)
+    ):
+        abort(404)
+    detection_id = body.get("detection_id")
+    if not isinstance(detection_id, int) or isinstance(detection_id, bool):
+        abort(404)
+    visitor = None
+    if not owner:
+        if body.get("accept") is not None or not review_quiz_service.guest_may_see(
+            session.get(review_quiz_service.GUEST_PHOTOS_KEY), detection_id
+        ):
+            abort(404)
+        visitor = review_quiz_service.visitor_token(
+            session.get(review_quiz_service.GUEST_VISITOR_KEY)
+        )
+        session[review_quiz_service.GUEST_VISITOR_KEY] = visitor
+        # The address only keys the in-memory budget; it is never stored.
+        if not review_quiz_service.guest_answer_limiter.allow(
+            f"visitor:{visitor}", f"address:{request.remote_addr or ''}"
+        ):
+            return jsonify(status="error", message="Too many answers"), 429
+    try:
+        with db_service.closing_connection() as conn:
+            ref = review_quiz_service.save_rejection(
+                conn,
+                detection_id=detection_id,
+                species_keys=body.get("species_keys"),
+                visitor=visitor,
+                accept=body.get("accept") if owner else None,
+            )
+    except RejectionError as exc:
+        return jsonify(status="error", message=str(exc)), 409
+    if not owner:
+        return jsonify(status="success")
+    return jsonify(status="success", rejection_ref=ref)
+
+
+@review_bp.route("/api/review/quiz/not-species/undo", methods=["POST"])
+@login_required
+def review_quiz_not_species_undo() -> tuple[Response, int] | Response:
+    """Withdraw the owner's quiz "No", so the quiz may ask it again."""
+    body = request.get_json(silent=True)
+    try:
+        with db_service.closing_connection() as conn:
+            review_quiz_service.withdraw_owner_rejection(
+                conn, body.get("rejection_ref") if isinstance(body, dict) else None
+            )
+    except RejectionError as exc:
+        return jsonify(status="error", message=str(exc)), 409
+    return jsonify(status="success")
+
+
 @review_bp.route("/admin/review/visitor-answers", methods=["GET", "POST"])
 @login_required
 def review_visitor_answers() -> Response | str:
     """Visitors' quiz answers waiting for the owner, with bulk discard."""
     if request.method == "POST":
         action = request.form.get("action")
+        notes: list[str] | None = None
         if action == "discard_all":
             ids: list[int] | None = None
         elif action == "discard_selected":
             ids = [int(v) for v in request.form.getlist("ids") if v.isdigit()][:500]
+            notes = [v for v in request.form.getlist("notes") if v.isalnum()][:500]
         else:
             abort(400)
         with db_service.closing_connection() as conn:
             count = review_quiz_service.discard_visitor_answers(conn, ids)
+            count += review_quiz_service.discard_visitor_rejections(conn, notes)
         return redirect(url_for("review.review_visitor_answers", discarded=count))
     locale = config.get("SPECIES_COMMON_NAME_LOCALE", "DE")
     common_names = load_common_names(locale)
     with db_service.closing_connection() as conn:
         answers = review_quiz_service.visitor_answers(conn)
+        notes = review_quiz_service.visitor_rejections(conn)
+    for note in notes:
+        note["photo_url"] = url_for(
+            "review.review_visitor_answer_photo", detection_id=note["detection_id"]
+        )
+        note["answer_label"] = "Not " + " and not ".join(
+            resolve_common_name(key, common_names) or key.replace("_", " ")
+            for key in note["species_keys"]
+        )
     for row in answers:
         row["photo_url"] = url_for(
             "review.review_visitor_answer_photo", detection_id=row["detection_id"]
@@ -1197,6 +1290,7 @@ def review_visitor_answers() -> Response | str:
     return render_template(
         "review_visitor_answers.html",
         answers=answers,
+        notes=notes,
         discarded=request.args.get("discarded", type=int),
         guests_enabled=review_quiz_service.quiz_visible(logged_in=False),
         current_path="/admin/review",

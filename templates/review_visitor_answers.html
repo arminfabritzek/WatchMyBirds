@@ -12,10 +12,10 @@
     <nav class="page-control-bar" aria-label="Visitor answer controls">
         <div class="page-control-bar__left">
             <h1 class="page-control-bar__title" id="visitorAnswersTitle">Visitor answers</h1>
-            <span class="page-control-bar__badge" data-visitor-count>{{ answers|length }}</span>
+            <span class="page-control-bar__badge" data-visitor-count>{{ answers|length + notes|length }}</span>
         </div>
         <div class="page-control-bar__right">
-            {% if answers %}
+            {% if answers or notes %}
             <button type="submit" name="action" value="discard_selected" class="btn btn--secondary">Discard selected</button>
             <button type="submit" name="action" value="discard_all" class="btn btn--secondary">Discard all</button>
             {% endif %}
@@ -25,7 +25,7 @@
     </nav>
 
     <div class="section visitor-answers__intro">
-        <p>Visitors who are not logged in answered these quiz photos. Their answers change nothing on their own. Look at each photo: <strong>Accept</strong> saves that answer as your own, and Undo takes it back like any answer. The record keeps that a visitor suggested it. Discarded answers stay on record as discarded.</p>
+        <p>Visitors who are not logged in answered these quiz photos. Their answers change nothing on their own. Look at each photo: <strong>Accept</strong> saves that answer as your own, and Undo takes it back like any answer. The record keeps that a visitor suggested it. A “Not …” answer only means the photo is not that species: accepting it keeps the photo open in Review, and the quiz stops asking about that species. Discarded answers stay on record as discarded.</p>
         {% if not guests_enabled %}
         <p>The quiz is currently hidden from visitors (Settings → General → Quiz When Logged Out).</p>
         {% endif %}
@@ -34,7 +34,7 @@
         {% endif %}
     </div>
 
-    {% if answers %}
+    {% if answers or notes %}
     <ul class="visitor-answers__list">
         {% for row in answers %}
         <li class="visitor-answers__item" data-visitor-answer data-detection-id="{{ row.detection_id }}">
@@ -53,6 +53,27 @@
             <button type="button" class="btn btn--primary visitor-answers__accept" disabled
                     data-accept='{{ row.accept|tojson }}' data-label="{{ row.answer_label }}"
                     aria-label="Accept: {{ row.answer_label }}">Accept</button>
+            <p class="visitor-answers__status" role="status" data-visitor-status></p>
+        </li>
+        {% endfor %}
+        {# A visitor's quiz "No": the photo is not this species, nothing more.
+           Accept keeps it as your own "No"; the photo stays open in Review. #}
+        {% for note in notes %}
+        <li class="visitor-answers__item" data-visitor-answer data-visitor-note data-detection-id="{{ note.detection_id }}">
+            <input type="checkbox" name="notes" value="{{ note.rejection_ref }}" class="visitor-answers__check"
+                   id="visitorNote{{ note.rejection_ref }}" aria-label="Select for discarding: {{ note.answer_label }}, photo {{ note.timestamp[:8] }}">
+            <a href="{{ note.photo_url }}" class="visitor-answers__photo" target="_blank" rel="noopener"
+               aria-label="Open the photo large">
+                <img src="{{ note.photo_url }}" alt="Photo answered by a visitor" loading="lazy"
+                     data-visitor-photo data-fallback="{{ note.thumbnail_url or '' }}">
+            </a>
+            <label class="visitor-answers__text" for="visitorNote{{ note.rejection_ref }}">
+                <strong>{{ note.answer_label }}</strong>
+                <span class="visitor-answers__meta">Photo {{ note.timestamp[:4] }}-{{ note.timestamp[4:6] }}-{{ note.timestamp[6:8] }} {{ note.timestamp[9:11] }}:{{ note.timestamp[11:13] }} · answered {{ note.created_at[:16]|replace('T', ' ') }} UTC · visitor {{ note.visitor_tag }} · photo stays open</span>
+            </label>
+            <button type="button" class="btn btn--primary visitor-answers__accept" disabled
+                    data-accept='{{ note.accept|tojson }}' data-label="{{ note.answer_label }}" data-not-species
+                    aria-label="Accept: {{ note.answer_label }}">Accept</button>
             <p class="visitor-answers__status" role="status" data-visitor-status></p>
         </li>
         {% endfor %}

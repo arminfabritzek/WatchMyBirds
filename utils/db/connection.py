@@ -494,6 +494,10 @@ def _init_schema(
 
     # Quiz answers from logged-out visitors, apart from the owner's labels.
     init_guest_answer_schema(conn)
+    from core.quiz_rejections_core import init_quiz_rejection_schema
+
+    # Quiz "No" notes: the photo stays open, only the quiz reads them.
+    init_quiz_rejection_schema(conn)
     from core.photo_preference import init_photo_preference_schema
 
     # Personal photo scorer: features, scorer history and score provenance.
