@@ -32,6 +32,8 @@
   America and the red squirrel checked by eye for the telling feature, the rest
   checked with the station's own bird classifier. Other species show your
   starred photo or the genus illustration as before.
+  In "Which bird is this?" your photo stands between the two species, each
+  shown as a framed card with its answer button.
   Questions vary between species, **Not sure**
   skips a photo, and **Undo** works here too: after the rest of a visit, the
   message counts the asked photo as well and one Undo takes back all. **No** (or **Neither**) is a

@@ -423,6 +423,24 @@
     .review-quiz__option:hover { background: var(--color-primary-light); }
     .review-quiz__choice { display: grid; align-content: start; gap: var(--space-xs); min-width: 0; }
     .review-quiz__choice .review-quiz__option { width: 100%; }
+    /* "Which bird is this?" with pictures: each species is one quiet card
+       (example, credit, its answer button), so picture and button belong
+       together; your photo stands between them. Phones: your photo in full
+       width, the two cards side by side below it. */
+    .review-quiz__compare[data-kind="pair"]:has(> .review-quiz__choice) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    .review-quiz__compare[data-kind="pair"] > .review-quiz__figure--own { grid-column: 1 / -1; }
+    .review-quiz__compare > .review-quiz__choice {
+        display: flex;
+        flex-direction: column;
+        padding: var(--space-xs);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg);
+    }
+    .review-quiz__compare > .review-quiz__choice .review-quiz__option { margin-top: auto; }
+    .review-quiz__compare > .review-quiz__choice:has(.review-quiz__option:is(:hover, :focus-visible)) {
+        border-color: color-mix(in srgb, var(--action) 60%, var(--color-surface));
+    }
     .review-quiz__credit { margin: 0; color: var(--color-text-muted); font-size: var(--font-size-xs); line-height: 1.3; overflow-wrap: anywhere; }
     .review-quiz__credit a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
     .review-quiz__license { white-space: nowrap; }
@@ -432,6 +450,10 @@
     @media (min-width: 48rem) {
         .review-quiz__compare[data-kind="yes"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .review-quiz__compare[data-kind="pair"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .review-quiz__compare[data-kind="pair"]:has(> .review-quiz__choice) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        /* The cards fill the outer columns around it. */
+        .review-quiz__compare[data-kind="pair"] > .review-quiz__figure--own { grid-column: 2; grid-row: 1; padding-top: calc(var(--space-xs) + 1px); }
+        .review-quiz__compare[data-kind="pair"]:has(> .review-quiz__choice) > .review-quiz__figure--own .review-quiz__label { text-align: center; }
         .review-quiz__options { max-width: 32rem; }
         /* Names only (no example picture anywhere, or it failed to load). */
         .review-quiz__compare:has(> .review-quiz__figure--own:only-child) { grid-template-columns: minmax(0, 1fr); max-width: 40rem; }

@@ -1272,9 +1272,12 @@ each threshold is one global constant with its measurement in
 `core/review_quiz_core.py`.
 
 - **Photos.** Your photo and the examples stand side by side at the same size
-  (4:3, `object-fit: contain` on the page background): in one row on wider
-  screens, stacked in full width on phones, each pair example with its answer
-  button below it. A tap opens all of them enlarged with captions and credits in
+  (4:3, `object-fit: contain` on the page background). For "Is this a X?" they
+  share one row on wider screens and stack in full width on phones. For "Which
+  bird is this?" each species is one quietly framed card (example, credit and
+  its answer button), so picture and button clearly belong together: on wider
+  screens your photo stands in the middle between the two cards, on phones it
+  spans the full width with the two cards side by side below it. A tap opens all of them enlarged with captions and credits in
   the zoom dialog (`review-quiz-zoom`; the detail modal shows one image only).
   The stored thumbnail shows at once; the crop from
   `GET /api/review/quiz/photo/<detection_id>` replaces it once loaded: context
