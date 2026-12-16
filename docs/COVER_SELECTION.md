@@ -135,8 +135,18 @@ these same groups, so these numbers are optimistic; each station's own
 held-out test decides.
 
 **Schedule.** The full nightly tagger run, never the pre-Telegram bridge,
-embeds up to `PREFERENCE_BACKFILL_LIMIT` (2,000) older crops per night:
-favorites and their comparisons first, then already scored photos. It then
+embeds up to `PREFERENCE_BACKFILL_LIMIT` (2,000) older crops:
+favorites and their comparisons first, then already scored photos. The
+bound keeps the run short, because photo thinning waits for it. Where the
+camera sleeps at night, the `photo_features` job embeds the rest in the
+same order for the remaining night pause: it starts after the tagger,
+sharpness and thinning jobs, gives way to any tagger run and continues
+afterwards, and stops at the end of the night pause or when nothing is left.
+So the station's own night and speed decide how fast an archive catches up
+(a test station needs about 0.8 s per crop, so a night of 12 hours covers
+about 50,000). It only adds features; retraining and switching stay in the
+regular run. Stations that capture day and night have no night pause and
+catch up by the regular run's 2,000 per night. The tagger run then
 retrains when the favorites changed, at most weekly while a personal scorer
 is active (each retraining rewrites every scored photo and so refreshes the
 browse index), and checks a passed but waiting scorer every night. Finally

@@ -681,3 +681,78 @@ def test_feature_backfill_keeps_the_prompt_value_of_scored_photos(conn) -> None:
         ).fetchone()[0]
         == 0.02
     )
+
+
+@pytest.fixture
+def station_db(tmp_path) -> Iterator[tuple[Path, sqlite3.Connection]]:
+    path = tmp_path / "images.db"
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    _init_schema(connection)
+    yield path, connection
+    connection.close()
+
+
+def test_night_continuation_embeds_the_whole_backlog_in_rounds(
+    station_db, monkeypatch, tmp_path
+) -> None:
+    path, conn = station_db
+    for detection_id in range(1, 8):
+        add_detection(conn, detection_id, score=0.2)
+    conn.commit()
+    crop = tmp_path / "crop.webp"
+    crop.write_bytes(b"x")
+    # Photo 4 has no readable crop: it is marked once and leaves the backlog.
+    monkeypatch.setattr(
+        tagger,
+        "resolve_crop_path",
+        lambda thumb, image: None if image.startswith("20260601_000004") else crop,
+    )
+    embedded: list[int] = []
+
+    def fake_embed(model, preprocess, text, path: Path, device: str):
+        embedded.append(1)
+        return 0.05, vector_for(len(embedded), favorite=False)
+
+    monkeypatch.setattr(tagger, "embed_image", fake_embed)
+    rounds: list[dict] = []
+
+    result = tagger.run_feature_continuation(
+        lambda: True,
+        progress=rounds.append,
+        get_clip=lambda: ("model", "preprocess", "text", "cpu"),
+        db_path=path,
+        chunk=3,
+    )
+
+    assert result == {"embedded": 6, "missing": 1, "left": 0, "exhausted": True}
+    assert len(rounds) == 3
+    assert pp.backlog_counts(conn, MODEL) == {"training": 0, "scored": 0}
+    # Features only: no scorer is trained or applied in the continuation.
+    assert conn.execute("SELECT COUNT(*) FROM photo_scorer_models").fetchone()[0] == 0
+
+
+def test_night_continuation_stops_when_asked_and_keeps_the_rest(
+    station_db, monkeypatch, tmp_path
+) -> None:
+    path, conn = station_db
+    for detection_id in range(1, 6):
+        add_detection(conn, detection_id, score=0.2)
+    conn.commit()
+    crop = tmp_path / "crop.webp"
+    crop.write_bytes(b"x")
+    monkeypatch.setattr(tagger, "resolve_crop_path", lambda thumb, image: crop)
+    monkeypatch.setattr(
+        tagger,
+        "embed_image",
+        lambda *args: (0.05, vector_for(1, favorite=False)),
+    )
+    answers = iter([True, True, False])
+
+    result = tagger.run_feature_continuation(
+        lambda: next(answers),
+        get_clip=lambda: ("model", "preprocess", "text", "cpu"),
+        db_path=path,
+    )
+
+    assert result == {"embedded": 2, "missing": 0, "left": 3, "exhausted": False}

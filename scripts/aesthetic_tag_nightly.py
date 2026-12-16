@@ -36,9 +36,11 @@ import os
 import sqlite3
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 from core import photo_preference
 from core.technical_storage import LOG_BACKUPS, LOG_FILE_BYTES
@@ -146,10 +148,14 @@ CLIP_PROMPT_POSITIVE = "a sharp, well-focused close-up portrait of a bird with i
 CLIP_PROMPT_NEGATIVE = "a blurry or back-facing photo of a bird showing its back, tail, or the back of its head, with the eye hidden and the face turned away from the camera"
 # Stored with every embedding; features of another model are never mixed in.
 EMBEDDING_MODEL = f"{CLIP_MODEL_NAME}/{CLIP_PRETRAINED}"
-# Older crops embedded per nightly run (favorites and their comparison photos
-# first, then already scored photos). Bounds the extra CLIP work per night;
-# a large archive catches up over several nights after the upgrade.
+# Older crops embedded in the regular nightly run (favorites and their
+# comparison photos first, then already scored photos). Keeps that run short,
+# because photo thinning waits for it. Stations whose camera sleeps at night
+# embed the rest in the night continuation (``run_feature_continuation``),
+# which uses the remaining night pause however long it lasts.
 PREFERENCE_BACKFILL_LIMIT = 2000
+# Older crops fetched per round of the night continuation.
+CONTINUATION_CHUNK = 100
 
 # Default paths. Precedence per knob: explicit WMB_* env var → derived
 # from the app's canonical OUTPUT_DIR (works on Pi systemd, NAS Docker
@@ -540,25 +546,24 @@ def _backfill_limit(cli_value: int | None) -> int:
         return PREFERENCE_BACKFILL_LIMIT
 
 
-def run_personal_step(
+def _embed_older(
     conn: sqlite3.Connection,
-    get_clip,
+    get_clip: Callable[[], tuple],
+    backlog: list[dict[str, Any]],
     *,
-    backfill_limit: int,
     throttle_sec: float = 0.0,
-) -> str:
-    """Embed older crops, retrain when due and rescore. Returns the scorer label.
+    keep_going: Callable[[], bool] | None = None,
+) -> tuple[int, int, bool]:
+    """Embed older crops. Returns embedded, missing and whether it stopped early.
 
-    ``get_clip`` returns ``(model, preprocess, text_features, device)`` and is
-    called only when an image must be embedded or the scorer retrained.
+    ``keep_going`` is asked before each crop; a crop without a readable file
+    is marked, so it leaves the backlog.
     """
     log = logging.getLogger(__name__)
-    pruned = photo_preference.prune_orphan_embeddings(conn)
-    conn.commit()
-    backlog = photo_preference.embedding_backlog(conn, EMBEDDING_MODEL, backfill_limit)
     embedded = missing = 0
-    t_start = time.time()
     for index, det in enumerate(backlog, 1):
+        if keep_going is not None and not keep_going():
+            return embedded, missing, True
         crop_path = resolve_crop_path(det["thumbnail_path"], det["image_filename"])
         vector = None
         if crop_path is not None:
@@ -590,6 +595,92 @@ def run_personal_step(
         if throttle_sec > 0 and vector is not None:
             time.sleep(throttle_sec)
     conn.commit()
+    return embedded, missing, False
+
+
+def run_feature_continuation(
+    keep_going: Callable[[], bool],
+    *,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    get_clip: Callable[[], tuple] | None = None,
+    db_path: Path | None = None,
+    chunk: int = CONTINUATION_CHUNK,
+) -> dict[str, Any]:
+    """Embed the remaining older crops for as long as ``keep_going()`` allows.
+
+    The night continuation of ``run_personal_step``: no scoring, retraining
+    or switching, only features, so the next regular run can retrain and
+    switch. Training photos come first. Returns ``embedded``, ``missing``,
+    ``left`` (the backlog when it ended) and ``exhausted`` (nothing left).
+    """
+    log = logging.getLogger(__name__)
+    if get_clip is None:
+        clip: dict[str, tuple] = {}
+
+        def get_clip() -> tuple:
+            if "loaded" not in clip:
+                device = pick_device()
+                clip["loaded"] = (*load_clip_model(device), device)
+            return clip["loaded"]
+
+    conn = sqlite3.connect(str(db_path or DB_PATH))
+    conn.execute("PRAGMA busy_timeout = 30000")
+    embedded = missing = 0
+    exhausted = False
+    t_start = time.time()
+    try:
+        photo_preference.init_photo_preference_schema(conn)
+        conn.commit()
+        while True:
+            backlog = photo_preference.embedding_backlog(conn, EMBEDDING_MODEL, chunk)
+            if not backlog:
+                exhausted = True
+                break
+            done, lost, stopped = _embed_older(
+                conn, get_clip, backlog, keep_going=keep_going
+            )
+            embedded += done
+            missing += lost
+            if progress is not None:
+                progress({"embedded": embedded, "missing": missing})
+            if stopped:
+                break
+        left = photo_preference.backlog_counts(conn, EMBEDDING_MODEL)
+    finally:
+        conn.close()
+    log.info(
+        f"Personal scorer night continuation: embedded {embedded} older crops, "
+        f"{missing} without a readable crop, in {time.time() - t_start:.1f}s; "
+        f"{left['training']} training and {left['scored']} scored photos left"
+    )
+    return {
+        "embedded": embedded,
+        "missing": missing,
+        "left": left["training"] + left["scored"],
+        "exhausted": exhausted,
+    }
+
+
+def run_personal_step(
+    conn: sqlite3.Connection,
+    get_clip,
+    *,
+    backfill_limit: int,
+    throttle_sec: float = 0.0,
+) -> str:
+    """Embed older crops, retrain when due and rescore. Returns the scorer label.
+
+    ``get_clip`` returns ``(model, preprocess, text_features, device)`` and is
+    called only when an image must be embedded or the scorer retrained.
+    """
+    log = logging.getLogger(__name__)
+    pruned = photo_preference.prune_orphan_embeddings(conn)
+    conn.commit()
+    backlog = photo_preference.embedding_backlog(conn, EMBEDDING_MODEL, backfill_limit)
+    t_start = time.time()
+    embedded, missing, _ = _embed_older(
+        conn, get_clip, backlog, throttle_sec=throttle_sec
+    )
     log.info(
         f"Personal scorer: embedded {embedded} older crops, {missing} without a "
         f"readable crop, removed {pruned} orphaned features "

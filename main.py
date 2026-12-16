@@ -229,6 +229,7 @@ def _create_runtime():
         from web.services.nightly_jobs import (
             AestheticTaggerJob,
             CropResolutionJob,
+            PhotoFeaturesJob,
             RetentionJob,
             SharpnessJob,
             SpeciesBoardJob,
@@ -242,6 +243,8 @@ def _create_runtime():
         register_job(SpeciesBoardJob())
         # Registered after the scoring jobs: it waits for them each night.
         register_job(ThinningJob())
+        # Last: fills the rest of the night and gives way to the jobs above.
+        register_job(PhotoFeaturesJob())
 
         # Resource-heavy jobs wait for OD's night pause. Maintenance jobs
         # such as retention opt out of that gate and still receive one daily

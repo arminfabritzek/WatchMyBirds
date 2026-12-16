@@ -11,8 +11,10 @@
   finds your kind of photo better than the built-in choice, it picks covers,
   AI picks and the photos that thinning keeps that way. Until then nothing
   changes. Everything is learned and stays on the station. The
-  **Favorites** page shows how far it has got. The first nights after the
-  update prepare older photos in steps of 2,000.
+  **Favorites** page shows how far it has got. After the update the
+  station prepares older photos while the camera sleeps at night, as many as
+  its own night and speed allow; stations that record day and night prepare
+  2,000 per night.
 - **You decide whether your taste picks.** When the station switches to
   your taste, the homepage and **Favorites** show for a week which photo
   it picked before and which it picks now, for up to three species. **Back

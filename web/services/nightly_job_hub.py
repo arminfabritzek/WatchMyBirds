@@ -90,6 +90,16 @@ class JobBase(ABC):
         """Whether automatic execution must wait for OD's night pause."""
         return True
 
+    @property
+    def repeats_within_night(self) -> bool:
+        """Whether the daily loop may fire the job again while it is not running.
+
+        For filler work that yields to other jobs and continues afterwards.
+        Such a job decides in ``should_run_in_daily_loop`` when it is done
+        for the night.
+        """
+        return False
+
     def load_last_status(self) -> dict[str, Any]:
         """Optional persisted lifecycle state restored during registration."""
         return {}
@@ -371,12 +381,35 @@ def update_progress(name: str, progress: dict[str, Any]) -> None:
 # night; independent maintenance jobs can opt out and still fire once daily.
 #
 # Duplicate-protection is date-based: each job tracks its last fire
-# date (UTC). A second night-trigger on the same date skips.
+# date (UTC). A second night-trigger on the same date skips. A job that
+# ``repeats_within_night`` fills the rest of the night instead: it may fire
+# again whenever it is not running and says it should run.
 
 
 _daily_loop_thread: threading.Thread | None = None
 _daily_loop_stop = threading.Event()
 _last_fire_date: dict[str, str] = {}  # job_name → ISO date string
+# Latest answer of the night callback, and a count of nights seen, so a job
+# can tell this night from the next one.
+_is_night = False
+_night_serial = 0
+
+
+def night_now() -> bool:
+    """Whether the daily loop saw the night pause on its latest check."""
+    return _is_night
+
+
+def night_serial() -> int:
+    """A number that grows by one at the start of every night pause."""
+    return _night_serial
+
+
+def _observe_night(is_night: bool) -> None:
+    global _is_night, _night_serial
+    if is_night and not _is_night:
+        _night_serial += 1
+    _is_night = is_night
 
 
 def start_daily_loop(
@@ -390,7 +423,7 @@ def start_daily_loop(
             Returns True if it's currently night (i.e. OD is paused).
             Jobs requiring a night pause wait for True; independent jobs are
             considered on every check. Every eligible job fires at most once
-            per UTC date.
+            per UTC date, apart from jobs that repeat within the night.
         check_interval_s: Poll interval. Default 60 s — at 1-minute
             granularity, jobs fire within a minute of dusk-plus-offset.
     """
@@ -409,7 +442,9 @@ def start_daily_loop(
         )
         while not _daily_loop_stop.is_set():
             try:
-                _maybe_fire_due_jobs(is_night=is_night_callback())
+                is_night = bool(is_night_callback())
+                _observe_night(is_night)
+                _maybe_fire_due_jobs(is_night=is_night)
             except Exception:
                 logger.exception("nightly_job_hub: daily loop error")
             _daily_loop_stop.wait(check_interval_s)
@@ -435,9 +470,12 @@ def _maybe_fire_due_jobs(*, is_night: bool = True) -> None:
         items = list(_registry.values())
 
     for rt in items:
-        if _last_fire_date.get(rt.job.name) == today_iso:
+        repeats = rt.job.repeats_within_night
+        if not repeats and _last_fire_date.get(rt.job.name) == today_iso:
             continue
         if rt.job.requires_night_pause and not is_night:
+            continue
+        if repeats and rt.thread is not None and rt.thread.is_alive():
             continue
         if not rt.job.should_run_in_daily_loop():
             continue

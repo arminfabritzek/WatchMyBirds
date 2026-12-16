@@ -27,6 +27,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from typing import Any
 
 # Redirect HF cache to a writable location BEFORE huggingface_hub gets
 # imported transitively (which happens inside _check_dependencies_available
@@ -403,6 +404,25 @@ def run_nightly(reason: str) -> bool:
         return rc == 0
     finally:
         _run_mutex.release()
+
+
+def run_feature_continuation(
+    keep_going: Callable[[], bool],
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Embed older photos for the personal scorer while ``keep_going()`` allows.
+
+    Runs the worker's night continuation in this process with the same CPU
+    friendliness as a tagger run. It holds neither the run lock nor the
+    compute lease, so a tagger run or the Telegram bridge never skips because
+    of it; the caller's ``keep_going`` gives way to them instead.
+    """
+    from scripts.aesthetic_tag_nightly import (
+        run_feature_continuation as continue_features,
+    )
+
+    _apply_cpu_friendliness_env()
+    return continue_features(keep_going, progress=progress)
 
 
 def _check_dependencies_available() -> bool:

@@ -336,3 +336,35 @@ def test_persistence_failure_does_not_lock_out_future_runs(monkeypatch) -> None:
         assert nightly_job_hub.run_now("fake")["status"] == "started"
         nightly_job_hub._registry["fake"].thread.join(timeout=2)
         assert nightly_job_hub.status("fake")["last_result"] == "succeeded"
+
+
+def test_repeating_job_fires_again_after_it_finished_but_not_while_running():
+    class _FillerJob(_FakeJob):
+        @property
+        def repeats_within_night(self) -> bool:
+            return True
+
+    filler = _FillerJob("filler", run_seconds=0.3)
+    nightly_job_hub.register_job(filler)
+
+    nightly_job_hub._maybe_fire_due_jobs()
+    assert filler.started_event.wait(timeout=1)
+    filler.started_event.clear()
+    nightly_job_hub._maybe_fire_due_jobs()
+    assert not filler.started_event.is_set()
+
+    assert filler.finished_event.wait(timeout=2)
+    nightly_job_hub._registry["filler"].thread.join(timeout=1)
+    nightly_job_hub._maybe_fire_due_jobs()
+    assert filler.started_event.wait(timeout=1)
+
+
+def test_night_serial_counts_each_start_of_a_night_pause(monkeypatch):
+    monkeypatch.setattr(nightly_job_hub, "_is_night", False)
+    monkeypatch.setattr(nightly_job_hub, "_night_serial", 0)
+
+    for is_night in (False, True, True, False, True):
+        nightly_job_hub._observe_night(is_night)
+
+    assert nightly_job_hub.night_serial() == 2
+    assert nightly_job_hub.night_now() is True
