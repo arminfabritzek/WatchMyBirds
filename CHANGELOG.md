@@ -60,6 +60,9 @@
 
 - Photos no longer go missing when the station's image folder is reached
   through a symbolic link.
+- The nightly photo rating covers every photo of the day again: since the
+  night-pause job hub it rated only 8 photos per species and the full run
+  did not start.
 
 ## 0.5.17 - 2026-12-09
 

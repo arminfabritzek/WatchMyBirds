@@ -259,3 +259,29 @@ def test_only_the_nightly_run_trains_the_personal_scorer():
                return_value=_patch_lease_passthrough()):
         ats._run_tagger("daily @ 02:10")
     assert "--skip-personal" not in (captured["argv"] or [])
+
+
+def test_hub_nightly_run_is_the_full_run_and_trains_the_personal_scorer():
+    """The job hub fires the tagger at night and marks the day as run, so
+    the 02:10 loop stays silent. The hub run must therefore be the full
+    run: no per-species cap and no --skip-personal."""
+    from web.services.nightly_jobs.aesthetic_tagger_job import AestheticTaggerJob
+
+    ats._last_run_date = None
+    ats._run_mutex = threading.Lock()
+    captured, fake_main = _capture_argv()
+
+    with patch("config.get_config", return_value={
+        "AESTHETIC_TAG_ENABLED": True,
+        "AESTHETIC_BRIDGE_PER_SPECIES_CAP": 8,
+    }), patch.object(ats, "_check_dependencies_available", return_value=True), \
+         patch("scripts.aesthetic_tag_nightly.main_with_args", fake_main), \
+         patch("web.services.compute_lease_service.get_compute_lease_service",
+               return_value=_patch_lease_passthrough()):
+        rc = AestheticTaggerJob().run(threading.Event(), "nightly auto")
+
+    assert rc == 0
+    assert captured["argv"] is not None
+    assert "--skip-personal" not in captured["argv"]
+    assert "--per-species-cap" not in captured["argv"]
+    assert ats._last_run_date is not None

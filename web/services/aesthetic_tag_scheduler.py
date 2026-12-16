@@ -372,6 +372,39 @@ def run_now(
         _run_mutex.release()
 
 
+def run_nightly(reason: str) -> bool:
+    """Run the full nightly pass outside the daily loop, e.g. from the job hub.
+
+    Unlike the ``run_now`` bridge it scores every photo of the previous day
+    and lets the personal scorer embed and retrain. A hub run marks the day
+    as done, so a bridge-style run here would also suppress the 02:10 run
+    and the scorer would never learn.
+    """
+    try:
+        from config import get_config
+
+        config = get_config()
+    except Exception as exc:
+        logger.warning("Aesthetic nightly run: cannot load config (%s); skipping.", exc)
+        return False
+    if not bool(config.get("AESTHETIC_TAG_ENABLED", True)):
+        logger.info("Aesthetic nightly run: disabled via config; skipping.")
+        return False
+    if not _check_dependencies_available():
+        return False
+    if not _run_mutex.acquire(blocking=False):
+        logger.info(
+            "Aesthetic nightly run (%s): another run in progress; skipping.", reason
+        )
+        return False
+    try:
+        rc = _run_tagger(reason)
+        _mark_run_today()
+        return rc == 0
+    finally:
+        _run_mutex.release()
+
+
 def _check_dependencies_available() -> bool:
     """Verify that torch + open_clip_torch are importable.
 
