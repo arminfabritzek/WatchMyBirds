@@ -1572,10 +1572,6 @@
     </div>
     {% endif %}
 
-    {% if review_quiz_visible %}
-    {% include 'partials/review_quiz_card.html' %}
-    {% endif %}
-
     {# ── Unified: Today's Visitors / Species Fallback ──────── #}
     <section class="section section--stream-width" id="last24hSummarySection">
 
@@ -1602,6 +1598,12 @@
         {% endif %}
 
     </section>
+
+    {# The quiz follows Today's Visitors: the day's birds come first. #}
+    {% if review_quiz_visible %}
+    {% include 'partials/review_quiz_card.html' %}
+    {% endif %}
+
     <section class="section section--stream-width" id="homepageArchive"
              data-archive-url="{{ url_for('index.homepage_archive_route') }}" aria-busy="true">
         <div class="quiet-preview best-species-board">

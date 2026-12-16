@@ -930,10 +930,18 @@ def test_quiz_card_follows_both_settings(quiz_app, monkeypatch, logged_in, logge
     assert ("review_quiz.js" in owner) is logged_in
     if logged_out:
         assert "data-quiz-guest" in anonymous and "data-quiz-login" in anonymous
+        assert (
+            anonymous.index('id="last24hSummarySection"')
+            < anonymous.index('id="reviewQuiz"')
+            < anonymous.index('id="homepageArchive"')
+        )
     if logged_in:
         assert "data-quiz-guest" not in owner and "data-quiz-login" not in owner
-        assert owner.index('id="reviewQuiz"') < owner.index(
-            'id="last24hSummarySection"'
+        # Today's Visitors first, then the quiz, then Best of Species.
+        assert (
+            owner.index('id="last24hSummarySection"')
+            < owner.index('id="reviewQuiz"')
+            < owner.index('id="homepageArchive"')
         )
     # The tracking overlay polls a protected status route: owner only.
     assert "tracking_overlay.js" not in anonymous

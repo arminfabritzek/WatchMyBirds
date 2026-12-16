@@ -1254,8 +1254,8 @@ batch actions or panel layouts.
 
 ## 6bc. Review quiz (review-quiz-*)
 
-`templates/partials/review_quiz_card.html` on the homepage, between Live and
-Today's Visitors. `REVIEW_QUIZ_LOGGED_IN` (on by default) shows it to the
+`templates/partials/review_quiz_card.html` on the homepage, below Today's
+Visitors and above Best of Species. `REVIEW_QUIZ_LOGGED_IN` (on by default) shows it to the
 logged-in owner, `REVIEW_QUIZ_LOGGED_OUT` (off by default) to visitors who are
 not logged in. `assets/js/review_quiz.js` asks
 `GET /api/review/quiz/next` for one open Review series of the last 30 days and
