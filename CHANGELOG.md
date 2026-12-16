@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.18 - 2026-12-16
+
 ### Added
 
 - **Undo in Review.** After an answer or Move to Trash in Review, from an
