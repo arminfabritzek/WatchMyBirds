@@ -443,8 +443,12 @@ def test_nightly_step_embeds_backlog_and_reports_scorer(
         return "model", "preprocess", "text", "cpu"
 
     embedded: list[int] = []
+    # A write transaction left open during inference blocks every other
+    # writer of the station for the whole batch.
+    locked_during_inference: list[bool] = []
 
     def fake_embed(model, preprocess, text, path: Path, device: str):
+        locked_during_inference.append(conn.in_transaction)
         embedded.append(1)
         return 0.05, vector_for(len(embedded), favorite=len(embedded) == 1)
 
@@ -454,6 +458,7 @@ def test_nightly_step_embeds_backlog_and_reports_scorer(
     label = tagger.run_personal_step(conn, get_clip, backfill_limit=10)
 
     assert len(embedded) == 2
+    assert locked_during_inference == [False, False]
     assert (
         conn.execute(
             "SELECT length(vector) FROM photo_embeddings WHERE detection_id = 3"

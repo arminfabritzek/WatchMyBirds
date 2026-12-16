@@ -582,8 +582,10 @@ def run_personal_step(
                 keep_prompt_score=True,
             )
             embedded += 1
+        # Release the write lock before the next inference (see the
+        # scoring loop): batching here blocked other writers for ~40 s.
+        conn.commit()
         if index % 50 == 0:
-            conn.commit()
             log.info(f"  features [{index}/{len(backlog)}] missing={missing}")
         if throttle_sec > 0 and vector is not None:
             time.sleep(throttle_sec)
@@ -919,12 +921,10 @@ def main_with_args(argv: list[str] | None = None) -> int:
                     scorer,
                     datetime.now(UTC).isoformat(),
                 )
-                # Commit every 10 scores instead of 50: keeps each
-                # write-lock window short (~30 ms instead of ~150 ms),
-                # which is friendlier to concurrent readers like the
-                # health check.
-                if scored % 10 == 0:
-                    conn.commit()
+                # Commit each write at once: an open write transaction
+                # holds the lock through the next CLIP inferences, and
+                # other writers give up after the 15 s busy timeout.
+                conn.commit()
 
             scored += 1
             if scored % 25 == 0:
