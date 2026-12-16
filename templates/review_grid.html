@@ -51,6 +51,10 @@
 {% include 'partials/review_tabs.html' %}
 {% include 'partials/review_day_navigation.html' %}
 
+{% if visitor_answer_count %}
+<p><a href="{{ url_for('review.review_visitor_answers') }}">{{ visitor_answer_count }} visitor answer{{ '' if visitor_answer_count == 1 else 's' }} from the quiz to check</a></p>
+{% endif %}
+
 <p>Select objects to answer just those, or answer all open objects in an event. A human answer completes each object. Double-click a photo to inspect and correct their answers.</p>
 <p>{{ review.day_items }} objects on this day · {{ review.total_items }} open objects across the selected period.</p>
 

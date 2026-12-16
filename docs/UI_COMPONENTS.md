@@ -1337,17 +1337,30 @@ each threshold is one global constant with its measurement in
   first answer's reference (`|quiz-series:<uuid>`); Only this photo, Escape or
   closing applies nothing more. Both answers are on the Undo list; undoing a quiz
   answer asks again without reloading the page.
-- **Logged out.** Visitors only look. The card carries `data-quiz-guest` and a
-  line "Saving an answer needs the station login." with a **Log in** link back
-  to the homepage. An answer button, Neither or No sends nothing: the status
-  reads "Log in to save this answer." and focus moves to that link. **Not sure**
-  shows the next photo. The question JSON has no other photos (`others` is
-  empty; `visit_photos` gives the count for the meta line), so the series dialog
-  never opens. A visitor's session remembers the last 20 asked photos, and
-  `GET /api/review/quiz/photo/<id>` serves only those to them. The label and
-  undo routes keep their login. While a Raspberry Pi still waits for its first
-  password, visitors get no quiz. The owner's routes answer 404 when
-  `REVIEW_QUIZ_LOGGED_IN` is off.
+- **Logged out.** The card carries `data-quiz-guest` and the line "Your answers
+  go to the station owner, who checks them before anything changes." with an
+  **Owner login** link. A visitor answers one photo at a time: a species,
+  Bird · species unknown or No bird (Choose species… is hidden, its list needs
+  the login). `POST /api/review/quiz/guest-answer` stores it in
+  `guest_quiz_answers` (`answered_by = 'guest'`, a random session name in
+  `visitor`, never an address), apart from `human_label_facts`; then the status
+  thanks the visitor and the next photo comes. Only a photo the quiz showed
+  that session and that is still open is accepted, once per visitor, with the
+  session's CSRF token, within 30 answers per 10 minutes per session and per
+  address (counted in memory only). There is no Undo for visitors. The question
+  JSON has no other photos (`others` is empty; `visit_photos` gives the count
+  for the meta line), so the series dialog never opens. A visitor's session
+  remembers the last 20 asked photos, and `GET /api/review/quiz/photo/<id>`
+  serves only those to them. The label and undo routes keep their login. While
+  a Raspberry Pi still waits for its first password, visitors get no quiz. The
+  owner's routes answer 404 when `REVIEW_QUIZ_LOGGED_IN` is off.
+- **Visitor answers.** Nothing that admits, hides, keeps, thins, deletes,
+  exports or trains on a photo reads `guest_quiz_answers`; a photo changes
+  only once the owner answers it in Review. Review links to
+  `/admin/review/visitor-answers` while answers wait: a server-rendered list
+  (thumbnail, answer, photo and answer time, visitor tag) with **Discard
+  selected** and **Discard all**. Discarding sets `discarded_at` and keeps the
+  row; a photo the owner answered leaves the list by itself.
 
 ## 6d. Species colour coding
 

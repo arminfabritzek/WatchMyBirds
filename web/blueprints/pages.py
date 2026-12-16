@@ -61,7 +61,7 @@ SETTING_LABELS = {
     "DAY_AND_NIGHT_CAPTURE": "24/7 Capture (When ON, OD runs day and night. When OFF, OD pauses outside the daytime window — see offsets below)",
     "PTZ_TRACKING_OVERLAY_ENABLED": "Live Tracking Overlay (Draws the auto-PTZ target box and tracking state over the live stream; a diagnostic aid, off by default)",
     "REVIEW_QUIZ_LOGGED_IN": "Quiz When Logged In (Shows the Review quiz on the homepage to the logged-in owner)",
-    "REVIEW_QUIZ_LOGGED_OUT": "Quiz When Logged Out (Shows the quiz with unreviewed photos to visitors who are not logged in; saving an answer still needs the login)",
+    "REVIEW_QUIZ_LOGGED_OUT": "Quiz When Logged Out (Shows the quiz with unreviewed photos to visitors who are not logged in; their answers are kept apart and change nothing until the owner answers)",
     "DAY_AND_NIGHT_CAPTURE_LOCATION": "Sun Event Location (Legacy city name, not used; the night pause uses Geographic Coordinates)",
     "OD_NIGHT_START_OFFSET_MIN": "OD Night Start Offset (Minutes added to dusk as defined by Twilight Mode; positive = OD keeps running into the evening, default 30 for late-active species)",
     "OD_NIGHT_END_OFFSET_MIN": "OD Night End Offset (Minutes added to dawn as defined by Twilight Mode; negative = OD starts earlier in the morning, default -45 for the dawn chorus)",

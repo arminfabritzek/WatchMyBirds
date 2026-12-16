@@ -14,6 +14,7 @@ from flask import (
     abort,
     current_app,
     jsonify,
+    redirect,
     render_template,
     request,
     send_file,
@@ -23,6 +24,7 @@ from flask import (
 
 from config import get_config
 from core.events import build_bird_events
+from core.guest_answers_core import GuestAnswerError
 from logging_config import get_logger
 from utils.db import fetch_sibling_detections
 from utils.review_metadata import (
@@ -975,8 +977,11 @@ def review_page():
                 detections.append(det)
     else:
         events = view_helpers.build_station_review_events(review["groups"])
+    with db_service.closing_connection() as conn:
+        visitor_answer_count = review_quiz_service.visitor_answer_count(conn)
     return render_template(
         "station_review.html" if answered else "review_grid.html",
+        visitor_answer_count=visitor_answer_count,
         review_events=events,
         review_navigation=navigation,
         review=review,
@@ -1109,6 +1114,90 @@ def review_quiz_next() -> Response:
     response = jsonify(status="success", question=question)
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@review_bp.route("/api/review/quiz/guest-answer", methods=["POST"])
+def review_quiz_guest_answer() -> tuple[Response, int] | Response:
+    """A logged-out visitor's quiz answer, kept as a note for the owner.
+
+    Open only while ``REVIEW_QUIZ_LOGGED_OUT`` is on, for a photo the quiz
+    showed this session, with the session's CSRF token (checked for every
+    POST). The owner answers through the label routes instead.
+    """
+    if session.get("authenticated"):
+        return jsonify(status="error", message="Answer through Review"), 409
+    if not review_quiz_service.quiz_visible(logged_in=False):
+        abort(404)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    detection_id = body.get("detection_id")
+    if (
+        not isinstance(detection_id, int)
+        or isinstance(detection_id, bool)
+        or not review_quiz_service.guest_may_see(
+            session.get(review_quiz_service.GUEST_PHOTOS_KEY), detection_id
+        )
+    ):
+        abort(404)
+    visitor = review_quiz_service.visitor_token(
+        session.get(review_quiz_service.GUEST_VISITOR_KEY)
+    )
+    session[review_quiz_service.GUEST_VISITOR_KEY] = visitor
+    # The address only keys the in-memory budget; it is never stored or logged.
+    if not review_quiz_service.guest_answer_limiter.allow(
+        f"visitor:{visitor}", f"address:{request.remote_addr or ''}"
+    ):
+        return jsonify(status="error", message="Too many answers"), 429
+    try:
+        with db_service.closing_connection() as conn:
+            review_quiz_service.save_guest_answer(
+                conn,
+                detection_id=detection_id,
+                answer=body.get("answer"),
+                species_key=body.get("species_key"),
+                visitor=visitor,
+            )
+    except GuestAnswerError as exc:
+        return jsonify(status="error", message=str(exc)), 409
+    return jsonify(status="success")
+
+
+@review_bp.route("/admin/review/visitor-answers", methods=["GET", "POST"])
+@login_required
+def review_visitor_answers() -> Response | str:
+    """Visitors' quiz answers waiting for the owner, with bulk discard."""
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "discard_all":
+            ids: list[int] | None = None
+        elif action == "discard_selected":
+            ids = [int(v) for v in request.form.getlist("ids") if v.isdigit()][:500]
+        else:
+            abort(400)
+        with db_service.closing_connection() as conn:
+            count = review_quiz_service.discard_visitor_answers(conn, ids)
+        return redirect(url_for("review.review_visitor_answers", discarded=count))
+    locale = config.get("SPECIES_COMMON_NAME_LOCALE", "DE")
+    common_names = load_common_names(locale)
+    with db_service.closing_connection() as conn:
+        answers = review_quiz_service.visitor_answers(conn)
+    for row in answers:
+        row["answer_label"] = (
+            resolve_common_name(row["species_key"], common_names)
+            or row["species_key"].replace("_", " ")
+            if row["answer"] == "species"
+            else {"unknown": "Bird · species unknown", "no_bird": "No bird"}[
+                row["answer"]
+            ]
+        )
+    return render_template(
+        "review_visitor_answers.html",
+        answers=answers,
+        discarded=request.args.get("discarded", type=int),
+        guests_enabled=review_quiz_service.quiz_visible(logged_in=False),
+        current_path="/admin/review",
+    )
 
 
 @review_bp.route("/api/review/quiz/photo/<int:detection_id>", methods=["GET"])

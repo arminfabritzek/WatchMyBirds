@@ -962,7 +962,7 @@ def test_owner_quiz_routes_close_when_hidden_for_the_owner(quiz_app, monkeypatch
         assert photo.status_code == 404
 
 
-def test_guests_see_only_the_asked_photo_and_cannot_answer(quiz_app, monkeypatch):
+def test_guests_see_only_the_asked_photo_and_cannot_write_labels(quiz_app, monkeypatch):
     ids = _seed_visits()
     _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
     monkeypatch.setattr(
@@ -1032,6 +1032,8 @@ def test_no_guest_quiz_while_the_first_password_is_missing(quiz_app, monkeypatch
 def test_local_development_allows_the_quiz_route():
     source = (ROOT / "scripts" / "local_dev.py").read_text(encoding="utf-8")
     assert '"review.review_quiz_next"' in source
+    assert '"review.review_quiz_guest_answer"' in source
+    assert '"review.review_visitor_answers"' in source
 
 
 def _frame(path: Path, width: int, height: int) -> None:

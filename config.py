@@ -145,7 +145,7 @@ DEFAULTS = {
     # Diagnostic overlay drawn over the live stream (auto-PTZ target box
     # + tracking state). Off by default; gated behind moderator auth.
     "PTZ_TRACKING_OVERLAY_ENABLED": False,
-    # Homepage Review quiz. Guests only look: answering needs the login.
+    # Homepage Review quiz. Visitor answers are notes for the owner only.
     "REVIEW_QUIZ_LOGGED_IN": True,
     "REVIEW_QUIZ_LOGGED_OUT": False,
     # OD night-pause offsets (apply when DAY_AND_NIGHT_CAPTURE is False).

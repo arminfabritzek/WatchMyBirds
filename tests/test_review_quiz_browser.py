@@ -204,10 +204,25 @@ def test_quiz_series_dialog_counts_collapsed_photos_and_undoes(
     quiz.wait_for(state="visible")
 
 
+THANKS = "Thank you! The station owner will check your answer."
+
+
+def _guest_answers() -> list[tuple[str, str | None]]:
+    with closing_connection() as conn:
+        return [
+            tuple(row)
+            for row in conn.execute(
+                """SELECT answered_by, answer FROM guest_quiz_answers
+                ORDER BY guest_answer_id"""
+            )
+        ]
+
+
 @pytest.mark.parametrize(("width", "theme"), [(1440, "dark"), (390, "light")])
-def test_guests_see_the_quiz_but_answers_ask_for_the_login(
+def test_guest_answers_go_to_the_owner_without_labels(
     guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
 ) -> None:
+    api = pytest.importorskip("playwright.sync_api")
     page, ids = guest_quiz_page
     page.set_viewport_size({"width": width, "height": 860})
     page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
@@ -223,17 +238,22 @@ def test_guests_see_the_quiz_but_answers_ask_for_the_login(
         .inner_text()
         .endswith(f"{VISIT_PHOTOS} photos in this visit")
     )
-    login = quiz.locator("[data-quiz-login]")
-    assert login.get_attribute("href").startswith("/login")
+    assert quiz.locator("[data-quiz-login]").get_attribute("href").startswith("/login")
+    status = quiz.locator("[data-quiz-status]")
 
     quiz.locator(".review-quiz__option").first.click()
-    assert quiz.locator("[data-quiz-status]").inner_text() == (
-        "Log in to save this answer."
-    )
-    assert page.evaluate("document.activeElement.hasAttribute('data-quiz-login')")
+    api.expect(status).to_have_text(THANKS)
     quiz.get_by_role("button", name="Neither").click()
-    assert quiz.locator("[data-quiz-followup]").is_hidden()
+    assert quiz.locator("[data-quiz-followup]").is_visible()
+    # The species list needs the login, so visitors pick from what is shown.
+    assert quiz.get_by_role("button", name="Choose species…").is_hidden()
+    quiz.get_by_role("button", name="No bird").click()
+    api.expect(status).to_have_text(THANKS)
     assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
-    assert posts == []
+    assert [url.split("/api/")[-1] for url in posts] == [
+        "review/quiz/guest-answer",
+        "review/quiz/guest-answer",
+    ]
+    assert _guest_answers() == [("guest", "species"), ("guest", "no_bird")]
     assert _answered(ids) == 0
     assert page.evaluate("document.documentElement.scrollWidth") <= width

@@ -42,7 +42,8 @@
     var applyButton = el('[data-series-apply]');
     var seriesHint = el('[data-series-hint]');
 
-    // Logged-out visitors may look at the quiz; saving an answer needs the login.
+    // Logged-out visitors answer one photo at a time; their answer is a note
+    // for the station owner and changes nothing until the owner answers.
     var guest = root.hasAttribute('data-quiz-guest');
     var question = null;
     var busy = false;
@@ -92,10 +93,45 @@
         status.textContent = text || '';
     }
 
-    function askLogin() {
-        setStatus('Log in to save this answer.');
-        var login = el('[data-quiz-login]');
-        if (login) login.focus();
+    function guestBody(payload) {
+        if (payload.species_identity === 'corrected') return { answer: 'species', species_key: payload.species_key };
+        if (payload.species_identity === 'unknown') return { answer: 'unknown' };
+        if (payload.object_bird_presence === 'absent') return { answer: 'no_bird' };
+        return null;
+    }
+
+    function guestAnswer(payload) {
+        var body = guestBody(payload);
+        if (!body) return;
+        busy = true;
+        var current = question;
+        body.detection_id = current.cover.detection_id;
+        setStatus('Sending…');
+        fetch('/api/review/quiz/guest-answer', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        }).then(function (res) {
+            busy = false;
+            if (res.status === 429) {
+                setStatus('Too many answers for now. Please try again later.');
+                return;
+            }
+            if (!res.ok && res.status !== 409) {
+                setStatus('Unable to send the answer.');
+                return;
+            }
+            // Like Not sure, so this visitor is not asked the same photo again.
+            remember(current, true);
+            var thanks = res.ok
+                ? 'Thank you! The station owner will check your answer.'
+                : 'This photo was already answered.';
+            load().then(function () { setStatus(thanks); });
+        }).catch(function () {
+            busy = false;
+            setStatus('Unable to send the answer.');
+        });
     }
 
     function postAnswer(body) {
@@ -351,7 +387,6 @@
 
     function openFollowup() {
         if (!question) return;
-        if (guest) { askLogin(); return; }
         questionBox.hidden = true;
         followup.hidden = false;
         el('[data-quiz-pick]').focus();
@@ -364,7 +399,7 @@
 
     function answer(payload, phrase) {
         if (busy || !question) return;
-        if (guest) { askLogin(); return; }
+        if (guest) { guestAnswer(payload); return; }
         busy = true;
         var current = question;
         setStatus('Saving…');
@@ -579,6 +614,8 @@
         if (event.target === zoomDialog) zoomDialog.close();
     });
 
+    // The species list behind Choose species… needs the login.
+    if (guest) el('[data-quiz-pick]').hidden = true;
     neither.addEventListener('click', openFollowup);
     el('[data-quiz-back]').addEventListener('click', closeFollowup);
     el('[data-quiz-skip]').addEventListener('click', function () {

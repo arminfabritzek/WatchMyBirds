@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import random
+import secrets
 import sqlite3
+import threading
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import date
 
 from config import get_config
+from core.guest_answers_core import (
+    discard_guest_answers,
+    pending_guest_answer_count,
+    pending_guest_answers,
+    record_guest_answer,
+)
 from core.review_quiz_core import (
     MAX_EXCLUDED,
     MAX_RECENT_SERIES,
@@ -18,6 +27,7 @@ from core.review_quiz_core import (
     favorite_species,
     load_confusion_pairs,
     load_quiz_series,
+    photo_thumbnail_url,
     presented_options,
     topic_group,
 )
@@ -54,8 +64,8 @@ def quiz_visible(*, logged_in: bool) -> bool:
 def for_guest(question: dict) -> dict:
     """The question without the other photos of the visit.
 
-    Guests cannot answer, so they never reach the series dialog that lists
-    them, nor the selection hints it carries.
+    Guests answer one photo at a time, so they never reach the series dialog
+    that lists them, nor the selection hints it carries.
     """
     return {**question, "others": []}
 
@@ -165,3 +175,99 @@ def quiz_photo(
 ) -> bytes | None:
     """WebP of the asked bird at the best stored resolution, or ``None``."""
     return _quiz_photo(conn, detection_id, path_service.get_path_manager(output_dir))
+
+
+# ── Visitor answers ─────────────────────────────────────────────────────
+# A logged-out visitor's answer is a note for the owner in its own table
+# (core.guest_answers_core); nothing that admits, thins, deletes or exports a
+# photo reads it. The budget only keeps one browser from flooding that list.
+GUEST_VISITOR_KEY = "review_quiz_visitor"
+GUEST_ANSWER_LIMIT = 30
+GUEST_ANSWER_WINDOW_SECONDS = 600.0
+
+
+class GuestAnswerLimiter:
+    """Answers per key in a sliding window, kept in memory only."""
+
+    def __init__(
+        self,
+        limit: int = GUEST_ANSWER_LIMIT,
+        window_seconds: float = GUEST_ANSWER_WINDOW_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._limit = limit
+        self._window = window_seconds
+        self._clock = clock
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, *keys: str) -> bool:
+        """Count one answer for every key unless any key is over budget."""
+        now = self._clock()
+        with self._lock:
+            for key in list(self._hits):
+                recent = [t for t in self._hits[key] if now - t < self._window]
+                if recent:
+                    self._hits[key] = recent
+                else:
+                    del self._hits[key]
+            if any(len(self._hits.get(key, ())) >= self._limit for key in keys):
+                return False
+            for key in keys:
+                self._hits.setdefault(key, []).append(now)
+            return True
+
+
+guest_answer_limiter = GuestAnswerLimiter()
+
+
+def visitor_token(current: object) -> str:
+    """The session's visitor name: random, never derived from an address."""
+    if isinstance(current, str) and 16 <= len(current) <= 64 and current.isalnum():
+        return current
+    return secrets.token_hex(12)
+
+
+def save_guest_answer(
+    conn: sqlite3.Connection,
+    *,
+    detection_id: int,
+    answer: object,
+    species_key: object,
+    visitor: str,
+) -> int:
+    """Store one visitor answer; raises ``GuestAnswerError`` when refused."""
+    answer_id = record_guest_answer(
+        conn,
+        detection_id=detection_id,
+        answer=answer,
+        species_key=species_key,
+        visitor=visitor,
+    )
+    conn.commit()
+    return answer_id
+
+
+def visitor_answers(conn: sqlite3.Connection) -> list[dict]:
+    """Pending visitor answers for the owner's list, newest first."""
+    return [
+        {
+            **asdict(row),
+            "thumbnail_url": photo_thumbnail_url(asdict(row)),
+            "visitor_tag": row.visitor[:6],
+        }
+        for row in pending_guest_answers(conn)
+    ]
+
+
+def visitor_answer_count(conn: sqlite3.Connection) -> int:
+    return pending_guest_answer_count(conn)
+
+
+def discard_visitor_answers(
+    conn: sqlite3.Connection, guest_answer_ids: list[int] | None
+) -> int:
+    """Discard the given visitor answers, or all with ``None``."""
+    count = discard_guest_answers(conn, guest_answer_ids)
+    conn.commit()
+    return count

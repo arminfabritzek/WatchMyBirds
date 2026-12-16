@@ -371,6 +371,13 @@
     .review-quiz__meta, .review-quiz__status { color: var(--color-text-muted); font-size: var(--font-size-sm); }
     .review-quiz__status { margin: var(--space-xs) 0 0; min-height: 1.2em; }
     .review-quiz__guest { margin: var(--space-sm) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+    .visitor-answers__intro p { margin: 0 0 var(--space-xs); color: var(--color-text-muted); }
+    .visitor-answers__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+    .visitor-answers__row { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); cursor: pointer; }
+    .visitor-answers__check { width: 22px; height: 22px; flex: none; }
+    .visitor-answers__thumb { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-md); flex: none; }
+    .visitor-answers__text { display: grid; gap: 2px; min-width: 0; }
+    .visitor-answers__meta { color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
     .review-quiz__guest a { color: var(--color-text); font-weight: 600; text-decoration: underline; text-underline-offset: .15em; }
     .review-quiz__body { display: grid; gap: var(--space-sm); }
     .review-quiz__body[hidden], .review-quiz__followup[hidden] { display: none; }

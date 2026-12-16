@@ -14,6 +14,11 @@ The example photos in the homepage quiz are part of the installation, too.
 External links, such as Wikipedia, GitHub and the Wikimedia Commons credit links
 next to those photos, connect to those sites when opened.
 
+If you show the quiz to visitors who are not logged in, their answers are stored
+on your station only, with a random name for their browser session instead of
+an address. Their IP address limits, in memory, how many answers one visitor can
+send. As for every request, the station's access log (`app.log`) records it.
+
 The separate optional traffic to the WatchMyBirds operator is a voluntary
 installation report that helps us understand adoption, with a separate choice for usage and diagnostic summaries. **It is off by
 default**, and you can enable it during initial password setup or in

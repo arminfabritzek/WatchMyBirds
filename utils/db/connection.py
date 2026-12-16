@@ -490,6 +490,10 @@ def _init_schema(
     _init_station_event_review_schema(conn)
     _init_station_runtime_schema(conn)
     _init_photo_thinning_schema(conn)
+    from core.guest_answers_core import init_guest_answer_schema
+
+    # Quiz answers from logged-out visitors, apart from the owner's labels.
+    init_guest_answer_schema(conn)
     from core.photo_preference import init_photo_preference_schema
 
     # Personal photo scorer: features, scorer history and score provenance.

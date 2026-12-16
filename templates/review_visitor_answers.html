@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+
+{% block title %}Visitor answers · WatchMyBirds{% endblock %}
+
+{% block content %}
+{# Quiz answers from logged-out visitors. They are notes for the owner only:
+   nothing in the gallery, retention, thinning or training reads them. A
+   photo leaves this list once the owner answers it in Review. #}
+<form method="post" class="visitor-answers" aria-labelledby="visitorAnswersTitle">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    <nav class="page-control-bar" aria-label="Visitor answer controls">
+        <div class="page-control-bar__left">
+            <h1 class="page-control-bar__title" id="visitorAnswersTitle">Visitor answers</h1>
+            <span class="page-control-bar__badge">{{ answers|length }}</span>
+        </div>
+        <div class="page-control-bar__right">
+            {% if answers %}
+            <button type="submit" name="action" value="discard_selected" class="btn btn--secondary">Discard selected</button>
+            <button type="submit" name="action" value="discard_all" class="btn btn--secondary">Discard all</button>
+            {% endif %}
+            <a href="{{ url_for('review.review_page') }}" class="btn btn--secondary">← Review</a>
+        </div>
+    </nav>
+
+    <div class="section visitor-answers__intro">
+        <p>Visitors who are not logged in answered these quiz photos. Their answers change nothing on their own: a photo is saved, hidden, kept or removed only after you answer it in Review. Discarded answers stay on record as discarded.</p>
+        {% if not guests_enabled %}
+        <p>The quiz is currently hidden from visitors (Settings → General → Quiz When Logged Out).</p>
+        {% endif %}
+        {% if discarded is not none %}
+        <p role="status">{{ discarded }} answer{{ '' if discarded == 1 else 's' }} discarded.</p>
+        {% endif %}
+    </div>
+
+    {% if answers %}
+    <ul class="visitor-answers__list">
+        {% for row in answers %}
+        <li class="visitor-answers__item">
+            <label class="visitor-answers__row">
+                <input type="checkbox" name="ids" value="{{ row.guest_answer_id }}" class="visitor-answers__check">
+                {% if row.thumbnail_url %}
+                <img src="{{ row.thumbnail_url }}" alt="Photo answered by a visitor" class="visitor-answers__thumb" loading="lazy">
+                {% endif %}
+                <span class="visitor-answers__text">
+                    <strong>{{ row.answer_label }}</strong>
+                    <span class="visitor-answers__meta">Photo {{ row.timestamp[:4] }}-{{ row.timestamp[4:6] }}-{{ row.timestamp[6:8] }} {{ row.timestamp[9:11] }}:{{ row.timestamp[11:13] }} · answered {{ row.created_at[:16]|replace('T', ' ') }} UTC · visitor {{ row.visitor_tag }}</span>
+                </span>
+            </label>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="section">No visitor answers are waiting.</p>
+    {% endif %}
+</form>
+{% endblock %}

@@ -329,6 +329,11 @@ def _thumbnail_url(row: Mapping[str, object]) -> str:
     return "/uploads/derivatives/thumbs/" + quote(f"{day}/{name}")
 
 
+def photo_thumbnail_url(row: Mapping[str, object]) -> str:
+    """The stored crop thumbnail of a detection row, or an empty string."""
+    return _thumbnail_url(row)
+
+
 def build_series(
     rows: Sequence[Mapping[str, object]],
     *,
