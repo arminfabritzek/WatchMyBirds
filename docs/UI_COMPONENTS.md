@@ -1310,8 +1310,10 @@ each threshold is one global constant with its measurement in
   never inside a button. Without any example picture the answer buttons carry
   the names only, below the photo. `aliases` in `credits.json` map other keys the app
   uses for the same species (`Picoides_pubescens`, `squirrel`) to the photo. A
-  new reference photo needs a check by eye for the species' field mark and an
-  entry in `credits.json` and `CREDITS.md`.
+  new reference photo needs a check by eye for the species' field mark, or the
+  classifier check described in `CREDITS.md` (then `"check"` is set and
+  `species` is the classifier's own key, subspecies included), and an entry in
+  `credits.json` and `CREDITS.md`. The enlarged view repeats the credit.
 - **Answers.** Neither / No opens Choose species…, Bird · species unknown,
   No bird. The answer is saved for the asked photo with `review_only` and
   `origin: "quiz"` (`|quiz` in the source reference). Then a dialog (up to

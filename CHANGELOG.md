@@ -26,9 +26,12 @@
   shows the answered species: photos the model sees as another species are
   marked "Model: other species", and for species your station often mixes up,
   such as Great and Blue Tit, you pick each photo yourself. Large visits show
-  the first 24 with a note on how many more are included. For 54 garden birds of Central Europe, Norway and North America
-  and the red squirrel, the examples are photos from Wikimedia Commons, each
-  checked for the telling feature and shown with photographer and licence.
+  the first 24 with a note on how many more are included. For about 800
+  species worldwide the examples are photos from Wikimedia Commons, shown with
+  photographer and licence: 54 garden birds of Central Europe, Norway and North
+  America and the red squirrel checked by eye for the telling feature, the rest
+  checked with the station's own bird classifier. Other species show your
+  starred photo or the genus illustration as before.
   Questions vary between species, **Not sure**
   skips a photo, and **Undo** works here too. Two settings under General
   decide who sees the quiz: **Quiz When Logged In** (on) and **Quiz When Logged

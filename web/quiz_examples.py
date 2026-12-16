@@ -4,7 +4,8 @@ The image source is pluggable: ``quiz_example_image`` asks an ordered list of
 sources and the first hit wins:
 
 1. a checked reference photo (``assets/reference_species``, Wikimedia Commons,
-   each one checked by eye for the field mark; shown with its credit line),
+   checked by eye or by the station's classifier, see its ``CREDITS.md``;
+   shown with its credit line),
 2. the station's own starred photo of the species,
 3. the genus illustration (``Columba_sp.``).
 

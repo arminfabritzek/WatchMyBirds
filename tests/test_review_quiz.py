@@ -352,13 +352,30 @@ ALLOWED_LICENSES = {
     "CC0",
     "Public domain",
     "CC BY 2.0",
+    "CC BY 2.5",
     "CC BY 3.0",
     "CC BY 4.0",
+    "CC BY-SA 1.0",
     "CC BY-SA 2.0",
+    "CC BY-SA 2.0 de",
     "CC BY-SA 2.5",
     "CC BY-SA 3.0",
+    "CC BY-SA 3.0 de",
     "CC BY-SA 4.0",
 }
+
+
+def _classifier_keys() -> set[str]:
+    """Keys of the pinned iNaturalist classifier, from the offline fixture."""
+    lines = (ROOT / "tests" / "fixtures" / "inat_classifier_keys.txt").read_text(
+        "utf-8"
+    )
+    return {line for line in lines.splitlines() if line and not line.startswith("#")}
+
+
+def _reference_entries() -> list[dict]:
+    folder = ROOT / "assets" / "reference_species"
+    return json.loads((folder / "credits.json").read_text("utf-8"))
 
 
 def test_every_reference_photo_is_credited_and_unaltered_in_shape():
@@ -376,6 +393,7 @@ def test_every_reference_photo_is_credited_and_unaltered_in_shape():
             (ROOT / "assets" / "extended_species_global.json").read_text("utf-8")
         )
     }
+    known |= _classifier_keys()
     credits_md = (folder / "CREDITS.md").read_text("utf-8")
     from PIL import Image
 
@@ -389,7 +407,8 @@ def test_every_reference_photo_is_credited_and_unaltered_in_shape():
         assert entry["source_url"].startswith(
             "https://commons.wikimedia.org/wiki/File:"
         )
-        if entry["license"].startswith("CC BY"):
+        # Only a public-domain photo has no licence to link.
+        if entry["license"] != "Public domain":
             assert entry["license_url"].startswith("https://creativecommons.org/")
         assert entry["source_url"] in credits_md and entry["artist"] in credits_md
         with Image.open(folder / entry["image"]) as image:
@@ -399,6 +418,56 @@ def test_every_reference_photo_is_credited_and_unaltered_in_shape():
         for entry in entries
         for key in (entry["species"], *entry.get("aliases", []))
     }
+
+
+def test_classifier_checked_photos_use_classifier_keys_and_clean_credits():
+    entries = _reference_entries()
+    classifier = _classifier_keys()
+    assert len(classifier) == 964
+    checked = [entry for entry in entries if "check" in entry]
+    assert len(checked) >= 700
+    for entry in checked:
+        assert entry["check"] in {"classifier", "eye"}
+        # A photo the classifier cannot name would never be asked about.
+        assert entry["species"] in classifier, entry["species"]
+        assert "aliases" not in entry
+        artist = entry["artist"]
+        assert len(artist) <= 80, artist
+        for mark in ("www.", "(talk", "( talk", "User:", "assumed", "taken by"):
+            assert mark not in artist, artist
+        assert "NC" not in entry["license"] and "ND" not in entry["license"]
+        assert "512 px" in entry["changes"]
+    # The hand-curated photos stay as they were checked.
+    assert sum("check" not in entry for entry in entries) == 55
+
+
+def test_reference_photo_keys_never_collide():
+    keys = [
+        key
+        for entry in _reference_entries()
+        for key in (entry["species"], *entry.get("aliases", []))
+    ]
+    assert len(keys) == len(set(keys))
+
+
+def test_classifier_key_fixture_matches_the_pinned_labels():
+    from detectors.classifier_backends import inat_tflite
+
+    source = (ROOT / "tests" / "fixtures" / "inat_classifier_keys.txt").read_text(
+        "utf-8"
+    )
+    assert "INAT_LABELS_SHA256" in source and "INAT_SOURCE_COMMIT" in source
+    # Same parser as the classifier, so the fixture spells keys as it does.
+    assert inat_tflite.parse_inat_label("Anas strepera (Gadwall)") == (
+        "Anas_strepera",
+        "Gadwall",
+    )
+    assert (
+        inat_tflite.parse_inat_label(
+            "Petroica australis australis (South Island Robin)"
+        )[0]
+        in _classifier_keys()
+    )
 
 
 @pytest.mark.parametrize(
