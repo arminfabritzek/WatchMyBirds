@@ -193,13 +193,14 @@ def test_quiz_series_dialog_counts_collapsed_photos_and_undoes(
 
     apply.click()
     dialog.wait_for(state="hidden")
-    toast = page.locator(".wm-toast", has_text=f"{others - 1} photos set to")
+    # The message and its Undo cover the asked photo as well.
+    toast = page.locator(".wm-toast", has_text=f"{others} photos set to")
     toast.wait_for(state="visible")
     assert _answered(ids) == VISIT_PHOTOS - 1
 
     toast.get_by_role("button", name="Undo").click()
     page.locator(".wm-toast", has_text="Undone:").wait_for(state="visible")
-    assert _answered(ids) == 1
+    assert _answered(ids) == 0
     # The undone photos are open again, so the quiz can ask about them.
     quiz.wait_for(state="visible")
 

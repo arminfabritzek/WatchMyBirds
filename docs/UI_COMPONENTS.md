@@ -1239,7 +1239,10 @@ undone through `/api/trash/restore` with the moved IDs. A page that stays after
 the action shows the toast right away; a page that registers `wmUndo.onUndone()`
 refreshes itself instead of reloading after an undo (returning `false` leaves
 that entry to a reload). `wmUndo.label(text, {defer: true})` holds the toast back
-until the page calls `wmUndo.announce()`, e.g. after a dialog closes. `window.wmToast(message,
+until the page calls `wmUndo.announce()`, e.g. after a dialog closes;
+`{join: true}` merges the action into the newest answer if that was not
+announced yet, so one toast and one Undo cover both (Undo takes them back
+newest first). `window.wmToast(message,
 type, durationMs, {actionLabel, onAction})` provides the button; on phones toasts
 sit above the bottom navigation, except while the homepage quiz is shown: there
 they sit under the app bar so the quiz answers stay tappable.
@@ -1347,8 +1350,11 @@ each threshold is one global constant with its measurement in
   photo**, at most 1.5× the crop's own size; Escape closes only the large
   view. Applying sends `origin: "quiz_series"` with the
   first answer's reference (`|quiz-series:<uuid>`); Only this photo, Escape or
-  closing applies nothing more. Both answers are on the Undo list; undoing a quiz
-  answer asks again without reloading the page.
+  closing applies nothing more. Applying joins both answers into one Undo
+  entry: the toast counts the asked photo too ("19 photos set to Ringeltaube"
+  after applying to 18 more) and its Undo takes back both. Only this photo
+  announces the single answer. Undoing a quiz answer asks again without
+  reloading the page.
 - **Logged out.** The card carries `data-quiz-guest` and the line "Your answers
   go to the station owner, who checks them before anything changes." with an
   **Owner login** link. A visitor answers one photo at a time: a species,

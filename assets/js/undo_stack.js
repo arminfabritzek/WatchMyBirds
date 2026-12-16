@@ -36,6 +36,8 @@
                 return entry && typeof entry.at === 'number' && now - entry.at < MAX_AGE_MS
                     && (entry.kind === 'answer' || entry.kind === 'not_species'
                         ? typeof entry.ref === 'string'
+                            && (entry.refs === undefined || (Array.isArray(entry.refs)
+                                && entry.refs.every(function (ref) { return typeof ref === 'string'; })))
                         : entry.kind === 'trash' && Array.isArray(entry.ids) && entry.ids.length);
             });
         } catch (error) {
@@ -53,6 +55,15 @@
 
     function removeEntry(id) {
         writeStack(readStack().filter(function (entry) { return entry.id !== id; }));
+    }
+
+    // A joined entry that fails halfway keeps only the answers still in place.
+    function dropRef(id, ref) {
+        writeStack(readStack().map(function (entry) {
+            if (entry.id !== id || !Array.isArray(entry.refs)) return entry;
+            var refs = entry.refs.filter(function (other) { return other !== ref; });
+            return Object.assign({}, entry, { refs: refs, ref: refs[0] || entry.ref });
+        }));
     }
 
     function objects(count) {
@@ -73,12 +84,21 @@
         return 'Answer saved';
     }
 
-    function push(entry, defer) {
+    function push(entry, defer, join) {
         var stack = readStack();
+        var refs;
+        var top = stack[stack.length - 1];
+        // A follow-up answer joins the not yet announced answer it extends
+        // (the quiz photo and the rest of its visit): one toast, one Undo.
+        if (join && entry.kind === 'answer' && top && top.kind === 'answer' && !top.announced) {
+            stack.pop();
+            refs = [entry.ref].concat(top.refs || [top.ref]);
+        }
         stack.push({
             id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
             kind: entry.kind,
             ref: entry.ref,
+            refs: refs,
             ids: entry.ids,
             message: String(entry.message || 'Last action'),
             at: Date.now(),
@@ -94,6 +114,7 @@
     function record(kind, body, data, label) {
         var message = label && label.message;
         var defer = !!(label && label.defer);
+        var join = !!(label && label.join);
         if (kind === 'not_species') {
             // Only the owner's quiz "No" comes back with a reference.
             if (!data || typeof data.rejection_ref !== 'string') return;
@@ -102,7 +123,7 @@
         }
         if (kind === 'answer') {
             if (!data || typeof data.answer_ref !== 'string') return;
-            push({ kind: 'answer', ref: data.answer_ref, message: message || describeAnswer(body || {}) }, defer);
+            push({ kind: 'answer', ref: data.answer_ref, message: message || describeAnswer(body || {}) }, defer, join);
             return;
         }
         var ids = body && Array.isArray(body.detection_ids) ? body.detection_ids : [];
@@ -150,6 +171,20 @@
     }
 
     function request(entry) {
+        // Joined answers are undone newest first; each undo is its own request.
+        if (entry.kind === 'answer' && Array.isArray(entry.refs) && entry.refs.length > 1) {
+            return entry.refs.reduce(function (previous, ref) {
+                return previous.then(function () {
+                    return requestOne({ kind: 'answer', ref: ref }).then(function () {
+                        dropRef(entry.id, ref);
+                    });
+                });
+            }, Promise.resolve());
+        }
+        return requestOne(entry);
+    }
+
+    function requestOne(entry) {
         var url = entry.kind === 'trash' ? '/api/trash/restore'
             : entry.kind === 'not_species' ? '/api/review/quiz/not-species/undo' : '/api/labels/undo';
         var body = entry.kind === 'trash' ? { detection_ids: entry.ids }
@@ -243,9 +278,14 @@
 
     window.wmUndo = {
         /* Names the next recorded action, e.g. "3 objects confirmed as Blaumeise".
-         * options.defer: do not announce yet; the caller calls announce(). */
+         * options.defer: do not announce yet; the caller calls announce().
+         * options.join: merge with the newest answer if it was not announced yet. */
         label: function (message, options) {
-            pendingLabel = message ? { message: String(message), defer: !!(options && options.defer) } : null;
+            pendingLabel = message ? {
+                message: String(message),
+                defer: !!(options && options.defer),
+                join: !!(options && options.join)
+            } : null;
         },
         announce: function () { announce(); },
         /* Pages that stay after an undo (no reload) refresh themselves here. */

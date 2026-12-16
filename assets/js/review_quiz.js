@@ -607,7 +607,8 @@
         if (!ids.length) return;
         busy = true;
         applyButton.disabled = true;
-        if (window.wmUndo) window.wmUndo.label(photos(ids.length) + ' ' + series.phrase);
+        // The toast and its Undo cover the asked photo too: it was saved first.
+        if (window.wmUndo) window.wmUndo.label(photos(ids.length + 1) + ' ' + series.phrase, { join: true });
         postAnswer(Object.assign({
             detection_ids: ids,
             review_only: true,
