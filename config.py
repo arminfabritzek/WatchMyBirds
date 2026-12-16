@@ -145,6 +145,9 @@ DEFAULTS = {
     # Diagnostic overlay drawn over the live stream (auto-PTZ target box
     # + tracking state). Off by default; gated behind moderator auth.
     "PTZ_TRACKING_OVERLAY_ENABLED": False,
+    # Homepage Review quiz. Guests only look: answering needs the login.
+    "REVIEW_QUIZ_LOGGED_IN": True,
+    "REVIEW_QUIZ_LOGGED_OUT": False,
     # OD night-pause offsets (apply when DAY_AND_NIGHT_CAPTURE is False).
     # See utils/sun_times.py for sign convention. Defaults widen the
     # active daytime window past nautical twilight: OD keeps running 30
@@ -296,6 +299,8 @@ RUNTIME_KEYS = {
     "DAY_AND_NIGHT_CAPTURE",
     "DAY_AND_NIGHT_CAPTURE_LOCATION",
     "PTZ_TRACKING_OVERLAY_ENABLED",
+    "REVIEW_QUIZ_LOGGED_IN",
+    "REVIEW_QUIZ_LOGGED_OUT",
     "STREAM_FPS",
     "STREAM_FPS_CAPTURE",
     "BBOX_QUALITY_THRESHOLD",
@@ -796,6 +801,8 @@ def _coerce_config_types(config: dict[str, Any]) -> None:
         "NON_BIRD_DROP_BELOW_CONFIRM",
         "AUTOMATIC_DELETION_ENABLED",
         "THINNING_ENABLED",
+        "REVIEW_QUIZ_LOGGED_IN",
+        "REVIEW_QUIZ_LOGGED_OUT",
     ):
         if key in config:
             config[key] = _coerce_bool(config.get(key))
@@ -1351,6 +1358,8 @@ def _validate_value(key: str, value: Any) -> tuple[bool, Any]:
         "AUTOMATIC_DELETION_ENABLED",
         "THINNING_ENABLED",
         "PTZ_TRACKING_OVERLAY_ENABLED",
+        "REVIEW_QUIZ_LOGGED_IN",
+        "REVIEW_QUIZ_LOGGED_OUT",
     ):
         return True, _coerce_bool(value)
     if key == "MQTT_PORT":

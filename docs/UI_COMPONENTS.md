@@ -1255,7 +1255,9 @@ batch actions or panel layouts.
 ## 6bc. Review quiz (review-quiz-*)
 
 `templates/partials/review_quiz_card.html` on the homepage, between Live and
-Today's Visitors, for the logged-in owner only. `assets/js/review_quiz.js` asks
+Today's Visitors. `REVIEW_QUIZ_LOGGED_IN` (on by default) shows it to the
+logged-in owner, `REVIEW_QUIZ_LOGGED_OUT` (off by default) to visitors who are
+not logged in. `assets/js/review_quiz.js` asks
 `GET /api/review/quiz/next` for one open Review series of the last 30 days and
 hides the card when nothing is left. A series is exactly one Review event card
 (detector objects only); its clearest photo is asked about (`quiz_rank_key`:
@@ -1335,6 +1337,17 @@ each threshold is one global constant with its measurement in
   first answer's reference (`|quiz-series:<uuid>`); Only this photo, Escape or
   closing applies nothing more. Both answers are on the Undo list; undoing a quiz
   answer asks again without reloading the page.
+- **Logged out.** Visitors only look. The card carries `data-quiz-guest` and a
+  line "Saving an answer needs the station login." with a **Log in** link back
+  to the homepage. An answer button, Neither or No sends nothing: the status
+  reads "Log in to save this answer." and focus moves to that link. **Not sure**
+  shows the next photo. The question JSON has no other photos (`others` is
+  empty; `visit_photos` gives the count for the meta line), so the series dialog
+  never opens. A visitor's session remembers the last 20 asked photos, and
+  `GET /api/review/quiz/photo/<id>` serves only those to them. The label and
+  undo routes keep their login. While a Raspberry Pi still waits for its first
+  password, visitors get no quiz. The owner's routes answer 404 when
+  `REVIEW_QUIZ_LOGGED_IN` is off.
 
 ## 6d. Species colour coding
 

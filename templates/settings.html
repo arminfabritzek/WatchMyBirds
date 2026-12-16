@@ -1943,7 +1943,7 @@
     <div class="settings-panel" id="panelGeneral">
         <button type="button" class="settings-panel__trigger" onclick="togglePanel('panelGeneral')">
             General
-            <span class="settings-panel__trigger-info">Location, Language, Security</span>
+            <span class="settings-panel__trigger-info">Location, Language, Quiz, Security</span>
             <svg class="settings-panel__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="settings-panel__body">
@@ -1994,6 +1994,26 @@
                             <option value="NO" {% if payload.get('SPECIES_COMMON_NAME_LOCALE', {}).get('value', 'DE') == 'NO' %}selected{% endif %}>Norsk (NO)</option>
                         </select>
                         <div class="settings-field__help">Language for species display names.</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="settings-field">
+                        <label for="REVIEW_QUIZ_LOGGED_IN" class="settings-field__label">Quiz When Logged In</label>
+                        <select name="REVIEW_QUIZ_LOGGED_IN" id="REVIEW_QUIZ_LOGGED_IN" class="form-select">
+                            <option value="true" {% if payload['REVIEW_QUIZ_LOGGED_IN'].value %}selected{% endif %}>Show</option>
+                            <option value="false" {% if not payload['REVIEW_QUIZ_LOGGED_IN'].value %}selected{% endif %}>Hide</option>
+                        </select>
+                        <div class="settings-field__help">The homepage quiz asks about open Review photos; each answer is saved like an answer in Review.</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="settings-field">
+                        <label for="REVIEW_QUIZ_LOGGED_OUT" class="settings-field__label">Quiz When Logged Out</label>
+                        <select name="REVIEW_QUIZ_LOGGED_OUT" id="REVIEW_QUIZ_LOGGED_OUT" class="form-select">
+                            <option value="true" {% if payload['REVIEW_QUIZ_LOGGED_OUT'].value %}selected{% endif %}>Show</option>
+                            <option value="false" {% if not payload['REVIEW_QUIZ_LOGGED_OUT'].value %}selected{% endif %}>Hide</option>
+                        </select>
+                        <div class="settings-field__help">Visitors see unreviewed photos, which the gallery does not show them. They cannot save answers: that still needs the login.</div>
                     </div>
                 </div>
                 <div class="col-md-6">

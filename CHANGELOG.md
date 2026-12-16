@@ -11,7 +11,7 @@
   before, also an earlier answer, and keeps the history. If a photo was
   answered again in the meantime, nothing changes and you correct it under
   **Done**.
-- **Quick check on the homepage.** When you are logged in, the homepage asks
+- **Quick check on the homepage.** The homepage asks
   about one open Review visit at a time: "Which bird is this?" with two
   likely local species, or "Is this a Ringeltaube?". Your photo and the example
   pictures are shown at the same size, cut from the full picture rather than
@@ -30,7 +30,10 @@
   and the red squirrel, the examples are photos from Wikimedia Commons, each
   checked for the telling feature and shown with photographer and licence.
   Questions vary between species, **Not sure**
-  skips a photo, and **Undo** works here too.
+  skips a photo, and **Undo** works here too. Two settings under General
+  decide who sees the quiz: **Quiz When Logged In** (on) and **Quiz When Logged
+  Out** (off). Visitors who are not logged in see the open Review photos the
+  gallery hides from them, but saving an answer still needs the login.
 
 - **Your favorites teach the station.** Each night the station learns from
   your starred photos which pictures you like, comparing every favorite with

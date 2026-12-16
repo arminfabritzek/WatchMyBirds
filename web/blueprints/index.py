@@ -34,7 +34,7 @@ from core.species_colours import assign_species_colours as _assign_species_colou
 from logging_config import get_logger
 from utils.cover_selection import cover_sort_key
 from web import view_helpers
-from web.services import db_service, gallery_service
+from web.services import db_service, gallery_service, review_quiz_service
 
 logger = get_logger(__name__)
 config = get_config()
@@ -421,6 +421,10 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         favorite_strip=favorite_strip,
         best_species_preparing=best_species_preparing,
         photo_choice_notice=photo_choice_notice,
+        review_quiz_visible=not archive_only
+        and review_quiz_service.quiz_visible(
+            logged_in=bool(session.get("authenticated"))
+        ),
     )
 
 

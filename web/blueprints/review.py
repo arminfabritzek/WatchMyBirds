@@ -2,8 +2,10 @@
 
 import re
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
+from functools import wraps
 from pathlib import Path
 
 from flask import (
@@ -15,6 +17,7 @@ from flask import (
     render_template,
     request,
     send_file,
+    session,
     url_for,
 )
 
@@ -1027,10 +1030,33 @@ def _quiz_list_arg(name: str) -> list[str]:
     return [part for part in request.args.get(name, "").split(",") if part][:500]
 
 
+def _quiz_reader(view: Callable[..., Response]) -> Callable[..., Response]:
+    """Open a quiz read for whoever the quiz settings show it to.
+
+    The owner keeps the login check; a logged-out visitor passes only while
+    ``REVIEW_QUIZ_LOGGED_OUT`` is on and otherwise gets the usual login
+    redirect. Answers stay behind the label endpoints' own login.
+    """
+    protected = login_required(view)
+
+    @wraps(view)
+    def wrapper(*args: object, **kwargs: object) -> Response:
+        if session.get("authenticated"):
+            if not review_quiz_service.quiz_visible(logged_in=True):
+                abort(404)
+            return protected(*args, **kwargs)
+        if review_quiz_service.quiz_visible(logged_in=False):
+            return view(*args, **kwargs)
+        return protected(*args, **kwargs)
+
+    return wrapper
+
+
 @review_bp.route("/api/review/quiz/next", methods=["GET"])
-@login_required
+@_quiz_reader
 def review_quiz_next() -> Response:
     """Next homepage quiz question about an open Review series, if any."""
+    guest = not session.get("authenticated")
     locale = config.get("SPECIES_COMMON_NAME_LOCALE", "DE")
     with db_service.closing_connection() as conn:
         question = review_quiz_service.next_question(
@@ -1040,6 +1066,14 @@ def review_quiz_next() -> Response:
             recent_series=_quiz_list_arg("recent_series"),
             exclude=_quiz_list_arg("exclude"),
             has_static_example=has_static_example,
+        )
+    if question is not None and guest:
+        question = review_quiz_service.for_guest(question)
+        session[review_quiz_service.GUEST_PHOTOS_KEY] = (
+            review_quiz_service.remember_guest_photo(
+                session.get(review_quiz_service.GUEST_PHOTOS_KEY, []),
+                int(question["cover"]["detection_id"]),
+            )
         )
     if question is not None:
         common_names = load_common_names(locale)
@@ -1078,9 +1112,13 @@ def review_quiz_next() -> Response:
 
 
 @review_bp.route("/api/review/quiz/photo/<int:detection_id>", methods=["GET"])
-@login_required
+@_quiz_reader
 def review_quiz_photo(detection_id: int) -> Response:
     """The asked bird cropped from the original or the optimized frame."""
+    if not session.get("authenticated") and not review_quiz_service.guest_may_see(
+        session.get(review_quiz_service.GUEST_PHOTOS_KEY), detection_id
+    ):
+        abort(404)
     with db_service.closing_connection() as conn:
         data = review_quiz_service.quiz_photo(
             conn, detection_id, output_dir=config.get("OUTPUT_DIR", "output")

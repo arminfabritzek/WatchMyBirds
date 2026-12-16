@@ -370,6 +370,8 @@
     .review-quiz__title { margin: 0; font-size: var(--font-size-lg); }
     .review-quiz__meta, .review-quiz__status { color: var(--color-text-muted); font-size: var(--font-size-sm); }
     .review-quiz__status { margin: var(--space-xs) 0 0; min-height: 1.2em; }
+    .review-quiz__guest { margin: var(--space-sm) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+    .review-quiz__guest a { color: var(--color-text); font-weight: 600; text-decoration: underline; text-underline-offset: .15em; }
     .review-quiz__body { display: grid; gap: var(--space-sm); }
     .review-quiz__body[hidden], .review-quiz__followup[hidden] { display: none; }
     .review-quiz__prompt { margin: 0; font-size: var(--font-size-md); font-weight: 600; }

@@ -42,6 +42,8 @@
     var applyButton = el('[data-series-apply]');
     var seriesHint = el('[data-series-hint]');
 
+    // Logged-out visitors may look at the quiz; saving an answer needs the login.
+    var guest = root.hasAttribute('data-quiz-guest');
     var question = null;
     var busy = false;
     var series = null;
@@ -88,6 +90,12 @@
 
     function setStatus(text) {
         status.textContent = text || '';
+    }
+
+    function askLogin() {
+        setStatus('Log in to save this answer.');
+        var login = el('[data-quiz-login]');
+        if (login) login.focus();
     }
 
     function postAnswer(body) {
@@ -287,7 +295,7 @@
         compare.querySelectorAll('.review-quiz__figure:not(.review-quiz__figure--own), .review-quiz__choice')
             .forEach(function (node) { node.remove(); });
         compare.dataset.kind = next.kind;
-        var count = next.others.length + 1;
+        var count = next.visit_photos || next.others.length + 1;
         meta.textContent = next.day + ' · ' + time(next.start) + '–' + time(next.end) + ' · ' + photos(count) + ' in this visit';
         options.textContent = '';
         if (next.kind === 'pair') {
@@ -343,6 +351,7 @@
 
     function openFollowup() {
         if (!question) return;
+        if (guest) { askLogin(); return; }
         questionBox.hidden = true;
         followup.hidden = false;
         el('[data-quiz-pick]').focus();
@@ -355,6 +364,7 @@
 
     function answer(payload, phrase) {
         if (busy || !question) return;
+        if (guest) { askLogin(); return; }
         busy = true;
         var current = question;
         setStatus('Saving…');

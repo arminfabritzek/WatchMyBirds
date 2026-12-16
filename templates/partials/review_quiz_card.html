@@ -1,9 +1,11 @@
-{# Review quiz for the station owner: one open Review series at a time.
-   review_quiz.js fills it from /api/review/quiz/next and hides it when
-   nothing is open. The model proposal is never shown. #}
+{# Review quiz: one open Review series at a time. The Settings decide whether
+   it shows when logged in and when logged out. review_quiz.js fills it from
+   /api/review/quiz/next and hides it when nothing is open. The model proposal
+   is never shown. Logged-out visitors look only: an answer asks them to log in. #}
 <section class="section section--stream-width review-quiz" id="reviewQuiz"
          data-undo-scope
          data-quiz-url="{{ url_for('review.review_quiz_next') }}"
+         {% if not is_authenticated %}data-quiz-guest{% endif %}
          aria-labelledby="reviewQuizTitle" aria-busy="true" hidden>
     <div class="review-quiz__card">
         <div class="review-quiz__head">
@@ -40,6 +42,12 @@
             </div>
         </div>
 
+        {% if not is_authenticated %}
+        <p class="review-quiz__guest">
+            Saving an answer needs the station login.
+            <a href="{{ url_for('auth.login', next='/') }}" data-quiz-login>Log in</a>
+        </p>
+        {% endif %}
         <p class="review-quiz__status" data-quiz-status role="status"></p>
     </div>
 

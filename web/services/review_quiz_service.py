@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import random
 import sqlite3
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import date
 
+from config import get_config
 from core.review_quiz_core import (
     MAX_EXCLUDED,
     MAX_RECENT_SERIES,
@@ -21,7 +22,59 @@ from core.review_quiz_core import (
     topic_group,
 )
 from core.review_quiz_core import quiz_photo as _quiz_photo
-from web.services import path_service
+from web.services import auth_service, path_service
+
+# Station photos a logged-out visitor was shown, newest last. Their crops are
+# the only ones a guest may load, so guests cannot walk through every photo.
+GUEST_PHOTOS_KEY = "review_quiz_guest_photos"
+MAX_GUEST_PHOTOS = 20
+
+
+def quiz_shown(*, logged_in: bool, settings: Mapping[str, object]) -> bool:
+    """Whether the homepage Review quiz is shown to this visitor.
+
+    Unset keeps the original behaviour: shown when logged in, hidden when
+    logged out. Only a real ``True`` opens it, so a stray string never does.
+    """
+    key = "REVIEW_QUIZ_LOGGED_IN" if logged_in else "REVIEW_QUIZ_LOGGED_OUT"
+    return settings.get(key, logged_in) is True
+
+
+def quiz_visible(*, logged_in: bool) -> bool:
+    """``quiz_shown`` for this station's settings.
+
+    While a Raspberry Pi still waits for its first password, guests get no
+    quiz: protected pages are locked until then.
+    """
+    if not logged_in and auth_service.should_require_password_setup():
+        return False
+    return quiz_shown(logged_in=logged_in, settings=get_config())
+
+
+def for_guest(question: dict) -> dict:
+    """The question without the other photos of the visit.
+
+    Guests cannot answer, so they never reach the series dialog that lists
+    them, nor the selection hints it carries.
+    """
+    return {**question, "others": []}
+
+
+def remember_guest_photo(shown: Sequence[object], detection_id: int) -> list[int]:
+    """The guest's allowed photos after showing ``detection_id``."""
+    ids = [
+        value
+        for value in _bounded_ids(shown, MAX_GUEST_PHOTOS)
+        if value != detection_id
+    ]
+    return [*ids, detection_id][-MAX_GUEST_PHOTOS:]
+
+
+def guest_may_see(shown: object, detection_id: int) -> bool:
+    """Whether a guest was shown this photo by the quiz."""
+    if not isinstance(shown, list):
+        return False
+    return detection_id in _bounded_ids(shown, MAX_GUEST_PHOTOS)
 
 
 def _bounded_ids(values: Iterable[object], limit: int) -> list[int]:
@@ -97,6 +150,7 @@ def next_question(
             for member in chosen.members
             if member.detection_id != chosen.cover_detection_id
         ],
+        "visit_photos": len(chosen.members),
         "day": chosen.day,
         "start": chosen.start,
         "end": chosen.end,

@@ -257,6 +257,16 @@ are outside this release.
 
 > Raspberry Pi appliance images keep public pages open, but protected pages stay locked until an admin password is chosen during setup.
 
+### Homepage quiz
+
+Runtime settings under **Settings → General**, stored in `settings.yaml`; there
+are no environment variables for them. Changes apply on the next page load.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `REVIEW_QUIZ_LOGGED_IN` | `true` | Shows the Review quiz on the homepage when logged in. Off hides the card and its routes answer 404. |
+| `REVIEW_QUIZ_LOGGED_OUT` | `false` | Shows the quiz to visitors who are not logged in. They see open Review photos, which the gallery does not show them, cropped from the original. Answers still need the login: the quiz only reads for them, and a visitor's session may load only the photos it was asked about. Ignored while a Raspberry Pi still waits for its first password. |
+
 ### Performance
 
 | Variable | Default | Description |

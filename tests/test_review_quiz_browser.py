@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from threading import Thread
 from typing import Any
@@ -71,16 +72,15 @@ def _seed_visit() -> list[int]:
     return ids
 
 
-@pytest.fixture
-def quiz_page(local_db_app: Flask) -> Iterator[tuple[Any, list[int]]]:
+@contextmanager
+def _open_homepage(app: Flask, *, login: bool) -> Iterator[Any]:
     api = pytest.importorskip("playwright.sync_api")
-    ids = _seed_visit()
     with api.sync_playwright() as playwright:
         try:
             browser = playwright.chromium.launch()
         except api.Error as error:
             pytest.skip(f"chromium is unavailable: {error.message.splitlines()[0]}")
-        server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
+        server = make_server("127.0.0.1", 0, app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -88,16 +88,36 @@ def quiz_page(local_db_app: Flask) -> Iterator[tuple[Any, list[int]]]:
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             base = f"http://127.0.0.1:{server.server_port}"
-            page.goto(f"{base}/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            if login:
+                page.goto(f"{base}/login")
+                page.get_by_label("Password").fill("test-password")
+                page.get_by_role("button", name="Login", exact=True).click()
             page.goto(f"{base}/")
-            yield page, ids
+            yield page
             assert errors == []
         finally:
             browser.close()
             server.shutdown()
             thread.join(timeout=5)
+
+
+@pytest.fixture
+def quiz_page(local_db_app: Flask) -> Iterator[tuple[Any, list[int]]]:
+    ids = _seed_visit()
+    with _open_homepage(local_db_app, login=True) as page:
+        yield page, ids
+
+
+@pytest.fixture
+def guest_quiz_page(
+    local_db_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[Any, list[int]]]:
+    from config import get_config
+
+    monkeypatch.setitem(get_config(), "REVIEW_QUIZ_LOGGED_OUT", True)
+    ids = _seed_visit()
+    with _open_homepage(local_db_app, login=False) as page:
+        yield page, ids
 
 
 def _answered(ids: list[int]) -> int:
@@ -182,3 +202,38 @@ def test_quiz_series_dialog_counts_collapsed_photos_and_undoes(
     assert _answered(ids) == 1
     # The undone photos are open again, so the quiz can ask about them.
     quiz.wait_for(state="visible")
+
+
+@pytest.mark.parametrize(("width", "theme"), [(1440, "dark"), (390, "light")])
+def test_guests_see_the_quiz_but_answers_ask_for_the_login(
+    guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
+) -> None:
+    page, ids = guest_quiz_page
+    page.set_viewport_size({"width": width, "height": 860})
+    page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+    posts: list[str] = []
+    page.on(
+        "request",
+        lambda request: posts.append(request.url) if request.method == "POST" else None,
+    )
+    quiz = page.locator("#reviewQuiz")
+    quiz.wait_for(state="visible")
+    assert (
+        quiz.locator("[data-quiz-meta]")
+        .inner_text()
+        .endswith(f"{VISIT_PHOTOS} photos in this visit")
+    )
+    login = quiz.locator("[data-quiz-login]")
+    assert login.get_attribute("href").startswith("/login")
+
+    quiz.locator(".review-quiz__option").first.click()
+    assert quiz.locator("[data-quiz-status]").inner_text() == (
+        "Log in to save this answer."
+    )
+    assert page.evaluate("document.activeElement.hasAttribute('data-quiz-login')")
+    quiz.get_by_role("button", name="Neither").click()
+    assert quiz.locator("[data-quiz-followup]").is_hidden()
+    assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
+    assert posts == []
+    assert _answered(ids) == 0
+    assert page.evaluate("document.documentElement.scrollWidth") <= width

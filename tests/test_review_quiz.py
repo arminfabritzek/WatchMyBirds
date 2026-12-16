@@ -862,16 +862,171 @@ def test_quiz_answers_are_tagged_without_client_text(quiz_app):
     assert all("evil" not in ref and ".." not in ref for ref in refs)
 
 
-def test_quiz_card_is_shown_to_the_owner_only(quiz_app):
+def _quiz_settings(monkeypatch, *, logged_in: bool, logged_out: bool) -> None:
+    from config import get_config
+
+    monkeypatch.setitem(get_config(), "REVIEW_QUIZ_LOGGED_IN", logged_in)
+    monkeypatch.setitem(get_config(), "REVIEW_QUIZ_LOGGED_OUT", logged_out)
+
+
+def test_quiz_settings_keep_the_owner_only_default():
+    from config import DEFAULTS
+
+    assert DEFAULTS["REVIEW_QUIZ_LOGGED_IN"] is True
+    assert DEFAULTS["REVIEW_QUIZ_LOGGED_OUT"] is False
+    shown = review_quiz_service.quiz_shown
+    assert shown(logged_in=True, settings={}) is True
+    assert shown(logged_in=False, settings={}) is False
+    # Only a real True opens the quiz to visitors.
+    assert shown(logged_in=False, settings={"REVIEW_QUIZ_LOGGED_OUT": "true"}) is False
+    assert shown(logged_in=False, settings={"REVIEW_QUIZ_LOGGED_OUT": True}) is True
+    assert shown(logged_in=True, settings={"REVIEW_QUIZ_LOGGED_IN": False}) is False
+
+
+def test_quiz_settings_are_editable_runtime_switches(quiz_app):
+    from config import RUNTIME_KEYS, get_settings_payload, validate_runtime_updates
+    from web.blueprints import pages
+
+    for key in ("REVIEW_QUIZ_LOGGED_IN", "REVIEW_QUIZ_LOGGED_OUT"):
+        assert key in RUNTIME_KEYS and key in pages.RUNTIME_BOOL_KEYS
+        assert key in pages.RUNTIME_KEYS_ORDER and key in pages.SETTING_LABELS
+        assert get_settings_payload()[key]["editable"] is True
+        valid, errors = validate_runtime_updates({key: "false"})
+        assert valid[key] is False and not errors
+        valid, _ = validate_runtime_updates({key: "true"})
+        assert valid[key] is True
+    with quiz_app.test_client() as client:
+        _login(client)
+        page = client.get("/settings").get_data(as_text=True)
+    assert '<select name="REVIEW_QUIZ_LOGGED_IN"' in page
+    assert '<select name="REVIEW_QUIZ_LOGGED_OUT"' in page
+
+
+def test_saving_the_logged_out_setting_opens_the_quiz_at_once(quiz_app):
     _seed_visits()
+    with quiz_app.test_client() as client:
+        assert 'id="reviewQuiz"' not in client.get("/").get_data(as_text=True)
+        _login(client)
+        saved = post(client, "/api/v1/settings", {"REVIEW_QUIZ_LOGGED_OUT": "true"})
+        assert saved.status_code == 200, saved.get_data(as_text=True)
+        with client.session_transaction() as session:
+            session.pop("authenticated")
+        assert "data-quiz-guest" in client.get("/").get_data(as_text=True)
+        assert client.get("/api/review/quiz/next").status_code == 200
+
+
+@pytest.mark.parametrize("logged_in", [True, False])
+@pytest.mark.parametrize("logged_out", [True, False])
+def test_quiz_card_follows_both_settings(quiz_app, monkeypatch, logged_in, logged_out):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=logged_in, logged_out=logged_out)
     with quiz_app.test_client() as client:
         anonymous = client.get("/").get_data(as_text=True)
         _login(client)
         owner = client.get("/").get_data(as_text=True)
-    assert 'id="reviewQuiz"' not in anonymous
-    assert "review_quiz.js" not in anonymous
-    assert 'id="reviewQuiz"' in owner and "review_quiz.js" in owner
-    assert owner.index('id="reviewQuiz"') < owner.index('id="last24hSummarySection"')
+    assert ('id="reviewQuiz"' in anonymous) is logged_out
+    assert ("review_quiz.js" in anonymous) is logged_out
+    assert ('id="reviewQuiz"' in owner) is logged_in
+    assert ("review_quiz.js" in owner) is logged_in
+    if logged_out:
+        assert "data-quiz-guest" in anonymous and "data-quiz-login" in anonymous
+    if logged_in:
+        assert "data-quiz-guest" not in owner and "data-quiz-login" not in owner
+        assert owner.index('id="reviewQuiz"') < owner.index(
+            'id="last24hSummarySection"'
+        )
+    # The tracking overlay polls a protected status route: owner only.
+    assert "tracking_overlay.js" not in anonymous
+    assert "tracking_overlay.js" in owner
+
+
+def test_logged_out_quiz_stays_closed_by_default(quiz_app):
+    ids = _seed_visits()
+    with quiz_app.test_client() as client:
+        for url in (
+            "/api/review/quiz/next",
+            f"/api/review/quiz/photo/{ids['pigeons_a'][0]}",
+        ):
+            response = client.get(url)
+            assert response.status_code == 302
+            assert "/login" in response.headers["Location"]
+
+
+def test_owner_quiz_routes_close_when_hidden_for_the_owner(quiz_app, monkeypatch):
+    ids = _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=False, logged_out=True)
+    with quiz_app.test_client() as client:
+        _login(client)
+        assert client.get("/api/review/quiz/next").status_code == 404
+        photo = client.get(f"/api/review/quiz/photo/{ids['pigeons_a'][0]}")
+        assert photo.status_code == 404
+
+
+def test_guests_see_only_the_asked_photo_and_cannot_answer(quiz_app, monkeypatch):
+    ids = _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    monkeypatch.setattr(
+        review_quiz_service, "quiz_photo", lambda conn, detection_id, output_dir: b"x"
+    )
+    with quiz_app.test_client() as client:
+        with client.session_transaction() as session:
+            session["_csrf_token"] = "test-csrf-token"
+        response = client.get("/api/review/quiz/next")
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "private, no-store"
+        question = response.get_json()["question"]
+        cover = question["cover"]["detection_id"]
+        visit = next(visit for visit in ids.values() if cover in visit)
+        # No other photos of the visit and none of their selection hints.
+        assert question["others"] == []
+        assert question["visit_photos"] == len(visit)
+        assert "precheck_species" not in json.dumps(question)
+
+        assert client.get(question["cover"]["photo_url"]).status_code == 200
+        for other in [*visit, *ids["old"]]:
+            if other != cover:
+                photo = client.get(f"/api/review/quiz/photo/{other}")
+                assert photo.status_code == 404, other
+
+        answer = post(
+            client,
+            "/api/labels/answer",
+            {
+                "detection_ids": [cover],
+                "species_identity": "unknown",
+                "review_only": True,
+                "origin": "quiz",
+            },
+        )
+        assert answer.status_code == 302
+        undo = post(client, "/api/labels/undo", {"answer_ref": "answer:" + "0" * 32})
+        assert undo.status_code == 302
+    with db_connection.closing_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM human_label_facts").fetchone()[0] == 0
+
+
+def test_guest_photo_list_stays_short_and_ignores_bad_values():
+    shown: list[object] = ["7", -1, "x", True]
+    for detection_id in range(1, 30):
+        shown = review_quiz_service.remember_guest_photo(shown, detection_id)
+    assert shown == list(range(10, 30))
+    assert review_quiz_service.guest_may_see(shown, 29)
+    assert not review_quiz_service.guest_may_see(shown, 9)
+    assert not review_quiz_service.guest_may_see("29", 29)
+    assert not review_quiz_service.guest_may_see(None, 29)
+
+
+def test_no_guest_quiz_while_the_first_password_is_missing(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    with patch(
+        "web.services.auth_service.should_require_password_setup", return_value=True
+    ):
+        assert review_quiz_service.quiz_visible(logged_in=False) is False
+        with quiz_app.test_client() as client:
+            response = client.get("/api/review/quiz/next")
+    assert response.status_code == 302
+    assert "/setup" in response.headers["Location"]
 
 
 def test_local_development_allows_the_quiz_route():
