@@ -29,7 +29,7 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
         candidate order, geographic ranking and model provenance separately.
         Geographic scoring never consumes or writes human label facts.
     *   `label_subjects` / `human_label_facts`: Explicit human assertions, separate from model outputs.
-    *   `guest_quiz_answers`: Quiz answers from logged-out visitors (`answered_by = 'guest'`), notes for the owner only. No admission, retention, thinning, deletion, training or scorer code reads them; discarding keeps the row.
+    *   `guest_quiz_answers`: Quiz answers from logged-out visitors (`answered_by = 'guest'`), notes for the owner only. No admission, retention, thinning, deletion, training or scorer code reads them; discarding keeps the row. Accepting one writes an ordinary owner answer to `human_label_facts` whose `source_ref` ends in `|quiz-guest:<guest_answer_id>`.
     *   `manual_objects` / `manual_object_revisions`: Manually added birds and their revision history.
     *   `bird_add_requests`: Idempotent add-or-correct receipts; geometric matches require an explicit identity choice before writing.
     *   `station_event_reviews` / `station_event_review_members`: Unused legacy event assessments, retained without readers or writers.

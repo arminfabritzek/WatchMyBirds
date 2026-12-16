@@ -12,6 +12,7 @@ from uuid import uuid4
 from config import get_config
 from core.bird_identity import add_or_correct_bird
 from core.crop_refresh import refresh_detection_thumbnail
+from core.guest_answers_core import GuestAnswerError, check_acceptance
 from core.human_label_core import (
     BBox,
     HumanAnswer,
@@ -195,6 +196,11 @@ def _origin_suffix(data: dict) -> str:
         ):
             return f"|quiz-series:{uuid_hex}"
         raise HumanLabelError("answer origin needs the quiz answer reference")
+    if origin == "quiz_guest":
+        guest_answer_id = data.get("guest_answer_id")
+        if type(guest_answer_id) is int and guest_answer_id > 0:
+            return f"|quiz-guest:{guest_answer_id}"
+        raise HumanLabelError("answer origin needs the visitor answer")
     raise HumanLabelError("answer origin is invalid")
 
 
@@ -234,6 +240,15 @@ def apply_answer_request(
         targets.append((filename, None))
     else:
         raise HumanLabelError("answer requires a filename or detection_ids")
+    if data.get("origin") == "quiz_guest":
+        # The owner accepts one visitor answer; the source reference keeps
+        # that the proposal came from a logged-out visitor.
+        try:
+            check_acceptance(
+                conn, data.get("guest_answer_id"), data.get("detection_ids"), data
+            )
+        except GuestAnswerError as exc:
+            raise HumanLabelError(str(exc)) from None
     if data.get("review_only"):
         from core.station_observations import validate_review_targets
 

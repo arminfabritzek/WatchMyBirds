@@ -36,8 +36,10 @@
   gallery hides from them and may answer them one by one. Their answers are
   stored apart from yours and marked as visitor answers: they never put a photo
   in the gallery, keep, thin or delete it, or go into a training export. A photo
-  changes only when you answer it yourself. **Review → Visitor answers** lists
-  them, and you can discard some or all of them.
+  changes only when you answer it yourself. **Review → Visitor answers** shows
+  each answer next to its photo: **Accept** saves it as your own answer, one
+  photo at a time, and **Undo** takes it back like any answer. The record keeps
+  that a visitor suggested it. You can also discard some or all of them.
 
 - **Your favorites teach the station.** Each night the station learns from
   your starred photos which pictures you like, comparing every favorite with

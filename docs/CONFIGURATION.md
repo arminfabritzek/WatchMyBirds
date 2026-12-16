@@ -265,7 +265,7 @@ are no environment variables for them. Changes apply on the next page load.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `REVIEW_QUIZ_LOGGED_IN` | `true` | Shows the Review quiz on the homepage when logged in. Off hides the card and its routes answer 404. |
-| `REVIEW_QUIZ_LOGGED_OUT` | `false` | Shows the quiz to visitors who are not logged in. They see open Review photos, which the gallery does not show them, cropped from the original, and a visitor's session may load only the photos it was asked about. Their answers are stored apart from yours, marked as visitor answers, and change nothing until you answer the photo in Review; **Review → Visitor answers** lists them for discarding. Ignored while a Raspberry Pi still waits for its first password. |
+| `REVIEW_QUIZ_LOGGED_OUT` | `false` | Shows the quiz to visitors who are not logged in. They see open Review photos, which the gallery does not show them, cropped from the original, and a visitor's session may load only the photos it was asked about. Their answers are stored apart from yours, marked as visitor answers, and change nothing until you answer the photo in Review; **Review → Visitor answers** shows each next to its photo to accept as your own answer, one at a time, or to discard. Ignored while a Raspberry Pi still waits for its first password. |
 
 ### Performance
 

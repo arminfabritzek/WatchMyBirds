@@ -257,3 +257,60 @@ def test_guest_answers_go_to_the_owner_without_labels(
     assert _guest_answers() == [("guest", "species"), ("guest", "no_bird")]
     assert _answered(ids) == 0
     assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+
+@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
+def test_owner_accepts_a_visitor_answer_next_to_its_photo_and_undoes(
+    guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
+) -> None:
+    api = pytest.importorskip("playwright.sync_api")
+    from config import get_config
+    from tests.test_review_quiz import _frame
+    from utils.path_manager import PathManager
+
+    page, ids = guest_quiz_page
+    page.set_viewport_size({"width": width, "height": 860})
+    quiz = page.locator("#reviewQuiz")
+    quiz.wait_for(state="visible")
+    quiz.locator(".review-quiz__option").first.click()
+    api.expect(quiz.locator("[data-quiz-status]")).to_have_text(THANKS)
+    with closing_connection() as conn:
+        filename = conn.execute(
+            """SELECT d.image_filename FROM guest_quiz_answers g
+            JOIN detections d USING (detection_id)"""
+        ).fetchone()[0]
+    _frame(
+        PathManager(get_config()["OUTPUT_DIR"]).get_original_path(filename), 640, 480
+    )
+
+    base = page.url.rstrip("/")
+    page.goto(f"{base}/login")
+    page.get_by_label("Password").fill("test-password")
+    page.get_by_role("button", name="Login", exact=True).click()
+    page.evaluate(f"localStorage.setItem('wmb-theme', '{theme}')")
+    page.goto(f"{base}/admin/review/visitor-answers")
+    item = page.locator("[data-visitor-answer]")
+    assert item.count() == 1
+    assert page.get_by_role("button", name="Accept all").count() == 0
+    accept = item.get_by_role("button", name="Accept")
+    # Accept waits for the photo, so nothing is accepted unseen.
+    api.expect(accept).to_be_enabled()
+    assert item.locator("img").evaluate("img => img.naturalWidth") > 0
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+    accept.click()
+    api.expect(item.locator("[data-visitor-status]")).to_have_text(
+        "Accepted as your answer."
+    )
+    assert _answered(ids) == 1
+    page.locator(".wm-toast", has_text="(visitor answer)").wait_for(state="visible")
+    undo = page.locator("[data-undo-last]")
+    api.expect(undo).to_be_visible()
+    undo.click()
+    # Undo reloads the list: the reopened photo's visitor answer waits again.
+    page.locator(".wm-toast", has_text="Undone:").wait_for(state="visible")
+    assert _answered(ids) == 0
+    api.expect(page.locator("[data-visitor-answer]")).to_have_count(1)
+    api.expect(
+        page.locator("[data-visitor-answer]").get_by_role("button", name="Accept")
+    ).to_be_enabled()

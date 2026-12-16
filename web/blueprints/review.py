@@ -1183,6 +1183,9 @@ def review_visitor_answers() -> Response | str:
     with db_service.closing_connection() as conn:
         answers = review_quiz_service.visitor_answers(conn)
     for row in answers:
+        row["photo_url"] = url_for(
+            "review.review_visitor_answer_photo", detection_id=row["detection_id"]
+        )
         row["answer_label"] = (
             resolve_common_name(row["species_key"], common_names)
             or row["species_key"].replace("_", " ")
@@ -1208,6 +1211,10 @@ def review_quiz_photo(detection_id: int) -> Response:
         session.get(review_quiz_service.GUEST_PHOTOS_KEY), detection_id
     ):
         abort(404)
+    return _quiz_photo_response(detection_id)
+
+
+def _quiz_photo_response(detection_id: int) -> Response:
     with db_service.closing_connection() as conn:
         data = review_quiz_service.quiz_photo(
             conn, detection_id, output_dir=config.get("OUTPUT_DIR", "output")
@@ -1218,6 +1225,15 @@ def review_quiz_photo(detection_id: int) -> Response:
     # Decoding a full frame is costly on a Pi; the crop rarely changes.
     response.headers["Cache-Control"] = "private, max-age=86400"
     return response
+
+
+@review_bp.route(
+    "/admin/review/visitor-answers/photo/<int:detection_id>", methods=["GET"]
+)
+@login_required
+def review_visitor_answer_photo(detection_id: int) -> Response:
+    """The answered bird for the owner's list, whatever the quiz settings say."""
+    return _quiz_photo_response(detection_id)
 
 
 @review_bp.route("/api/review-thumb/<filename>", methods=["GET"])

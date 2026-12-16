@@ -14,7 +14,7 @@ from core.guest_answers_core import GuestAnswerError
 from core.photo_thinning import _day_photos
 from core.training_export import answer_revisions
 from tests.labeling_helpers import post
-from tests.test_review_quiz import _login, _quiz_settings, _seed_visits
+from tests.test_review_quiz import _frame, _login, _quiz_settings, _seed_visits
 from tests.test_review_quiz import quiz_app as quiz_app  # noqa: F401
 from utils.db import connection as db_connection
 from utils.path_manager import PathManager
@@ -330,6 +330,215 @@ def test_removing_a_detection_removes_its_guest_answers(quiz_app, monkeypatch):
         conn.execute("DELETE FROM detections WHERE detection_id = ?", (cover,))
         conn.commit()
         assert _rows(conn) == []
+
+
+def _one_guest_answer(quiz_app, answer: str = "species") -> tuple[int, dict]:
+    """One visitor answer on the first quiz cover; returns its photo and row."""
+    with quiz_app.test_client() as visitor:
+        question = _guest(visitor)
+        cover = question["cover"]["detection_id"]
+        body = {"detection_id": cover, "answer": answer}
+        if answer == "species":
+            body["species_key"] = question["options"][0]["species_key"]
+        assert post(visitor, "/api/review/quiz/guest-answer", body).status_code == 200
+    with db_connection.closing_connection() as conn:
+        return cover, _rows(conn)[-1]
+
+
+def _accept_body(owner, guest_answer_id: int) -> dict:
+    """The Accept button's request, read from the owner's list."""
+    with db_connection.closing_connection() as conn:
+        listed = review_quiz_service.visitor_answers(conn)
+    return next(
+        row["accept"] for row in listed if row["guest_answer_id"] == guest_answer_id
+    )
+
+
+def test_owner_accepts_one_visitor_answer_as_own_answer(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    cover, row = _one_guest_answer(quiz_app)
+    with quiz_app.test_client() as owner:
+        _login(owner)
+        page = owner.get("/admin/review/visitor-answers").get_data(as_text=True)
+        # Accept sits next to the photo, one per answer; there is no Accept all.
+        assert page.count(">Accept</button>") == 1
+        assert f"/admin/review/visitor-answers/photo/{cover}" in page
+        assert "Accept all" not in page
+        accepted = post(
+            owner, "/api/labels/answer", _accept_body(owner, row["guest_answer_id"])
+        )
+        assert accepted.status_code == 200, accepted.get_data(as_text=True)
+        answer_ref = accepted.get_json()["answer_ref"]
+    assert answer_ref.endswith(f"|quiz-guest:{row['guest_answer_id']}")
+    with db_connection.closing_connection() as conn:
+        species, answered = conn.execute(
+            """SELECT species_key, answered FROM current_observations
+            WHERE detection_id = ?""",
+            (cover,),
+        ).fetchone()
+        refs = {
+            ref
+            for (ref,) in conn.execute(
+                "SELECT DISTINCT source_ref FROM human_label_facts"
+            )
+        }
+        # The visitor's suggestion stays on record next to the owner answer.
+        assert _rows(conn)[-1]["discarded_at"] is None
+        assert review_quiz_service.visitor_answer_count(conn) == 0
+    assert answered and species == row["species_key"]
+    # Every fact of the accepted answer, derived ones too, carries the marker.
+    assert answer_ref in refs and all(ref.startswith(answer_ref) for ref in refs)
+
+
+def test_undoing_an_accepted_visitor_answer_reopens_it(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    cover, row = _one_guest_answer(quiz_app, "no_bird")
+    with quiz_app.test_client() as owner:
+        _login(owner)
+        accepted = post(
+            owner, "/api/labels/answer", _accept_body(owner, row["guest_answer_id"])
+        )
+        assert accepted.status_code == 200
+        undone = post(
+            owner, "/api/labels/undo", {"answer_ref": accepted.get_json()["answer_ref"]}
+        )
+        assert undone.status_code == 200, undone.get_data(as_text=True)
+    with db_connection.closing_connection() as conn:
+        answered = conn.execute(
+            "SELECT answered FROM current_observations WHERE detection_id = ?",
+            (cover,),
+        ).fetchone()[0]
+        assert not answered
+        assert review_quiz_service.visitor_answer_count(conn) == 1
+
+
+def test_accepting_writes_exactly_the_visitor_answer(quiz_app, monkeypatch):
+    ids = _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    cover, row = _one_guest_answer(quiz_app, "unknown")
+    other = next(i for i in ids["pigeons_a"] + ids["pigeons_b"] if i != cover)
+    with quiz_app.test_client() as owner:
+        _login(owner)
+        body = _accept_body(owner, row["guest_answer_id"])
+        refused = [
+            {
+                **body,
+                "species_identity": "corrected",
+                "species_key": "Columba_palumbus",
+            },
+            {**body, "detection_ids": [cover, other]},
+            {**body, "detection_ids": [other]},
+            {**body, "guest_answer_id": row["guest_answer_id"] + 99},
+            {**body, "guest_answer_id": "1"},
+            {**body, "bbox_quality": "good"},
+        ]
+        for changed in refused:
+            response = post(owner, "/api/labels/answer", changed)
+            assert response.status_code == 409, changed
+        owner.post(
+            "/admin/review/visitor-answers",
+            data={"_csrf_token": CSRF, "action": "discard_all"},
+        )
+        # A discarded visitor answer cannot be accepted any more.
+        assert post(owner, "/api/labels/answer", body).status_code == 409
+    with db_connection.closing_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM human_label_facts").fetchone()[0] == 0
+
+
+def test_accept_is_refused_once_the_photo_is_answered(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    cover, first = _one_guest_answer(quiz_app, "unknown")
+    # A second visitor answers the same photo differently.
+    with quiz_app.test_client() as visitor:
+        _guest(visitor)
+        with visitor.session_transaction() as session:
+            session[review_quiz_service.GUEST_PHOTOS_KEY] = [cover]
+        assert (
+            post(
+                visitor,
+                "/api/review/quiz/guest-answer",
+                {"detection_id": cover, "answer": "no_bird"},
+            ).status_code
+            == 200
+        )
+    with db_connection.closing_connection() as conn:
+        second = _rows(conn)[-1]
+    with quiz_app.test_client() as owner:
+        _login(owner)
+        first_body = _accept_body(owner, first["guest_answer_id"])
+        second_body = _accept_body(owner, second["guest_answer_id"])
+        assert post(owner, "/api/labels/answer", first_body).status_code == 200
+        # The other visitor's answer is no longer waiting.
+        assert post(owner, "/api/labels/answer", second_body).status_code == 409
+        # An Accept left open in another tab cannot overwrite a later answer.
+        assert post(owner, "/api/labels/answer", first_body).status_code == 409
+        # Without review_only the label endpoint would answer an answered photo.
+        assert (
+            post(
+                owner, "/api/labels/answer", {**first_body, "review_only": False}
+            ).status_code
+            == 409
+        )
+        owner.post(
+            "/admin/review/visitor-answers",
+            data={"_csrf_token": CSRF, "action": "discard_all"},
+        )
+    with db_connection.closing_connection() as conn:
+        revisions = conn.execute(
+            """SELECT COUNT(DISTINCT source_ref) FROM human_label_facts
+            WHERE source_ref NOT LIKE '%|derived:%'"""
+        ).fetchone()[0]
+        rows = _rows(conn)
+    assert revisions == 1
+    # Discard all touches only waiting answers: the accepted ones keep no stamp.
+    assert [row["discarded_at"] for row in rows] == [None, None]
+
+
+def test_owner_sees_visitor_photos_with_the_owner_quiz_hidden(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=False, logged_out=True)
+    cover, _row = _one_guest_answer(quiz_app, "no_bird")
+    with db_connection.closing_connection() as conn:
+        filename = conn.execute(
+            "SELECT image_filename FROM detections WHERE detection_id = ?", (cover,)
+        ).fetchone()[0]
+    _frame(
+        PathManager(get_config()["OUTPUT_DIR"]).get_original_path(filename), 640, 480
+    )
+    with quiz_app.test_client() as owner:
+        _login(owner)
+        page = owner.get("/admin/review/visitor-answers").get_data(as_text=True)
+        url = f"/admin/review/visitor-answers/photo/{cover}"
+        assert url in page
+        photo = owner.get(url)
+        assert photo.status_code == 200 and photo.mimetype == "image/webp"
+    with quiz_app.test_client() as visitor:
+        assert visitor.get(url).status_code == 302
+
+
+def test_visitors_cannot_accept_their_own_answers(quiz_app, monkeypatch):
+    _seed_visits()
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    cover, row = _one_guest_answer(quiz_app, "no_bird")
+    with quiz_app.test_client() as visitor:
+        _guest(visitor)
+        response = post(
+            visitor,
+            "/api/labels/answer",
+            {
+                "detection_ids": [cover],
+                "object_bird_presence": "absent",
+                "review_only": True,
+                "origin": "quiz_guest",
+                "guest_answer_id": row["guest_answer_id"],
+            },
+        )
+    assert response.status_code in {302, 401, 403}
+    with db_connection.closing_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM human_label_facts").fetchone()[0] == 0
 
 
 def test_no_downstream_code_reads_guest_answers():

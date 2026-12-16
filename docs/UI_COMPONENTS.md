@@ -1358,9 +1358,17 @@ each threshold is one global constant with its measurement in
   exports or trains on a photo reads `guest_quiz_answers`; a photo changes
   only once the owner answers it in Review. Review links to
   `/admin/review/visitor-answers` while answers wait: a server-rendered list
-  (thumbnail, answer, photo and answer time, visitor tag) with **Discard
-  selected** and **Discard all**. Discarding sets `discarded_at` and keeps the
-  row; a photo the owner answered leaves the list by itself.
+  (the quiz crop from `/admin/review/visitor-answers/photo/<id>`, answer, photo
+  and answer time, visitor tag) with **Discard selected** and **Discard all**.
+  Each row has its own **Accept**, enabled once its photo has loaded; there is
+  no Accept all. Accept posts the visitor's answer unchanged to
+  `/api/labels/answer` with `origin: "quiz_guest"` and `guest_answer_id`, so it
+  becomes the owner's own answer, lands on the shared Undo list, and its
+  `source_ref` ends in `|quiz-guest:<id>`. The server refuses an Accept that
+  differs from the visitor answer, names another photo, or finds the photo
+  already answered or the visitor answer discarded. Discarding sets
+  `discarded_at` on waiting answers only and keeps the row; a photo the owner
+  answered leaves the list by itself, and an undone answer brings it back.
 
 ## 6d. Species colour coding
 

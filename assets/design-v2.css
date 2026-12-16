@@ -373,10 +373,20 @@
     .review-quiz__guest { margin: var(--space-sm) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
     .visitor-answers__intro p { margin: 0 0 var(--space-xs); color: var(--color-text-muted); }
     .visitor-answers__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
-    .visitor-answers__row { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); cursor: pointer; }
-    .visitor-answers__check { width: 22px; height: 22px; flex: none; }
-    .visitor-answers__thumb { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-md); flex: none; }
-    .visitor-answers__text { display: grid; gap: 2px; min-width: 0; }
+    .visitor-answers__item { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "check text" "photo photo" "accept accept" "status status"; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); }
+    .visitor-answers__check { grid-area: check; width: 22px; height: 22px; }
+    .visitor-answers__photo { grid-area: photo; display: block; }
+    .visitor-answers__photo img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--color-bg); border-radius: var(--radius-md); }
+    .visitor-answers__text { grid-area: text; display: grid; gap: 2px; min-width: 0; cursor: pointer; }
+    .visitor-answers__accept { grid-area: accept; justify-self: stretch; min-height: 44px; }
+    .visitor-answers__status { grid-area: status; margin: 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+    .visitor-answers__status:empty { display: none; }
+    .visitor-answers__item--accepted :is(.visitor-answers__photo, .visitor-answers__text, .visitor-answers__check) { opacity: .55; }
+    .visitor-answers__item--accepted .visitor-answers__status { color: var(--color-text); font-weight: 600; }
+    @media (min-width: 768px) {
+        .visitor-answers__item { grid-template-columns: auto 320px 1fr auto; grid-template-areas: "check photo text accept" "check photo status status"; }
+        .visitor-answers__accept { justify-self: end; }
+    }
     .visitor-answers__meta { color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
     .review-quiz__guest a { color: var(--color-text); font-weight: 600; text-decoration: underline; text-underline-offset: .15em; }
     .review-quiz__body { display: grid; gap: var(--space-sm); }

@@ -14,6 +14,7 @@ from datetime import date
 from config import get_config
 from core.guest_answers_core import (
     discard_guest_answers,
+    label_payload,
     pending_guest_answer_count,
     pending_guest_answers,
     record_guest_answer,
@@ -254,6 +255,14 @@ def visitor_answers(conn: sqlite3.Connection) -> list[dict]:
         {
             **asdict(row),
             "thumbnail_url": photo_thumbnail_url(asdict(row)),
+            # What Accept writes as the owner's own answer for this photo.
+            "accept": {
+                "detection_ids": [row.detection_id],
+                **label_payload(row.answer, row.species_key),
+                "review_only": True,
+                "origin": "quiz_guest",
+                "guest_answer_id": row.guest_answer_id,
+            },
             "visitor_tag": row.visitor[:6],
         }
         for row in pending_guest_answers(conn)

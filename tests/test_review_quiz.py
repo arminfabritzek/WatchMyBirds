@@ -1034,6 +1034,7 @@ def test_local_development_allows_the_quiz_route():
     assert '"review.review_quiz_next"' in source
     assert '"review.review_quiz_guest_answer"' in source
     assert '"review.review_visitor_answers"' in source
+    assert '"review.review_visitor_answer_photo"' in source
 
 
 def _frame(path: Path, width: int, height: int) -> None:

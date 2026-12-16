@@ -145,11 +145,81 @@ def discard_guest_answers(
     """Mark the given visitor answers discarded, or all pending ones."""
     if guest_answer_ids is not None and not guest_answer_ids:
         return 0
-    sql = "UPDATE guest_quiz_answers SET discarded_at = ? WHERE discarded_at IS NULL"
-    params: list[object] = [_now()]
+    sql = "SELECT guest_answer_id, detection_id FROM guest_quiz_answers WHERE discarded_at IS NULL"
+    params: list[object] = []
     if guest_answer_ids is not None:
         sql += (
             " AND guest_answer_id IN (" + ",".join("?" for _ in guest_answer_ids) + ")"
         )
         params.extend(int(value) for value in guest_answer_ids)
-    return conn.execute(sql, params).rowcount
+    # Only answers still waiting: an accepted one stays as it was accepted.
+    # One indexed lookup per photo; a join over the observation view would
+    # scan every detection.
+    waiting = [
+        guest_answer_id
+        for guest_answer_id, detection_id in conn.execute(sql, params).fetchall()
+        if photo_is_open(conn, int(detection_id))
+    ]
+    if not waiting:
+        return 0
+    return conn.execute(
+        "UPDATE guest_quiz_answers SET discarded_at = ? WHERE guest_answer_id IN ("
+        + ",".join("?" for _ in waiting)
+        + ")",
+        [_now(), *waiting],
+    ).rowcount
+
+
+def label_payload(answer: str, species_key: str | None) -> dict[str, str]:
+    """The owner answer that accepting a visitor answer writes."""
+    if answer == "species" and species_key:
+        return {"species_identity": "corrected", "species_key": species_key}
+    if answer == "unknown":
+        return {"species_identity": "unknown"}
+    if answer == "no_bird":
+        return {"object_bird_presence": "absent"}
+    raise GuestAnswerError("unknown answer")
+
+
+_ANSWER_KEYS = (
+    "species_identity",
+    "species_key",
+    "object_bird_presence",
+    "image_bird_presence",
+    "bbox_quality",
+    "bbox_correction",
+    "detector_miss",
+    "retract",
+    "retract_bbox_quality",
+)
+
+
+def check_acceptance(
+    conn: sqlite3.Connection,
+    guest_answer_id: object,
+    detection_ids: object,
+    request: dict,
+) -> int:
+    """Check that an owner answer accepts one visitor answer exactly as shown.
+
+    Accepting is one photo at a time and writes exactly the visitor's answer,
+    so the owner never confirms anything they did not see. Returns the id.
+    """
+    if type(guest_answer_id) is not int or guest_answer_id <= 0:
+        raise GuestAnswerError("visitor answer is invalid")
+    row = conn.execute(
+        """SELECT detection_id, answer, species_key, discarded_at
+        FROM guest_quiz_answers WHERE guest_answer_id = ?""",
+        (guest_answer_id,),
+    ).fetchone()
+    if row is None or row[3] is not None or not photo_is_open(conn, int(row[0])):
+        raise GuestAnswerError("visitor answer is not waiting")
+    if request.get("review_only") is not True:
+        raise GuestAnswerError("a visitor answer is accepted for an open photo only")
+    if detection_ids != [int(row[0])]:
+        raise GuestAnswerError("a visitor answer is accepted for its own photo only")
+    expected = label_payload(str(row[1]), row[2])
+    given = {key: request[key] for key in _ANSWER_KEYS if request.get(key) is not None}
+    if given != expected:
+        raise GuestAnswerError("accepting writes the visitor answer unchanged")
+    return guest_answer_id

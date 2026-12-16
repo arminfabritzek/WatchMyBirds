@@ -4,26 +4,28 @@
 
 {% block content %}
 {# Quiz answers from logged-out visitors. They are notes for the owner only:
-   nothing in the gallery, retention, thinning or training reads them. A
-   photo leaves this list once the owner answers it in Review. #}
-<form method="post" class="visitor-answers" aria-labelledby="visitorAnswersTitle">
+   nothing in the gallery, retention, thinning or training reads them. Accept
+   writes one of them as the owner's own answer, next to its photo; there is
+   deliberately no Accept all. A photo leaves this list once it is answered. #}
+<form method="post" class="visitor-answers" aria-labelledby="visitorAnswersTitle" data-visitor-answers>
     <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <nav class="page-control-bar" aria-label="Visitor answer controls">
         <div class="page-control-bar__left">
             <h1 class="page-control-bar__title" id="visitorAnswersTitle">Visitor answers</h1>
-            <span class="page-control-bar__badge">{{ answers|length }}</span>
+            <span class="page-control-bar__badge" data-visitor-count>{{ answers|length }}</span>
         </div>
         <div class="page-control-bar__right">
             {% if answers %}
             <button type="submit" name="action" value="discard_selected" class="btn btn--secondary">Discard selected</button>
             <button type="submit" name="action" value="discard_all" class="btn btn--secondary">Discard all</button>
             {% endif %}
+            <button type="button" class="btn btn--secondary" data-undo-last hidden>Undo last action</button>
             <a href="{{ url_for('review.review_page') }}" class="btn btn--secondary">← Review</a>
         </div>
     </nav>
 
     <div class="section visitor-answers__intro">
-        <p>Visitors who are not logged in answered these quiz photos. Their answers change nothing on their own: a photo is saved, hidden, kept or removed only after you answer it in Review. Discarded answers stay on record as discarded.</p>
+        <p>Visitors who are not logged in answered these quiz photos. Their answers change nothing on their own. Look at each photo: <strong>Accept</strong> saves that answer as your own, and Undo takes it back like any answer. The record keeps that a visitor suggested it. Discarded answers stay on record as discarded.</p>
         {% if not guests_enabled %}
         <p>The quiz is currently hidden from visitors (Settings → General → Quiz When Logged Out).</p>
         {% endif %}
@@ -35,17 +37,23 @@
     {% if answers %}
     <ul class="visitor-answers__list">
         {% for row in answers %}
-        <li class="visitor-answers__item">
-            <label class="visitor-answers__row">
-                <input type="checkbox" name="ids" value="{{ row.guest_answer_id }}" class="visitor-answers__check">
-                {% if row.thumbnail_url %}
-                <img src="{{ row.thumbnail_url }}" alt="Photo answered by a visitor" class="visitor-answers__thumb" loading="lazy">
-                {% endif %}
-                <span class="visitor-answers__text">
-                    <strong>{{ row.answer_label }}</strong>
-                    <span class="visitor-answers__meta">Photo {{ row.timestamp[:4] }}-{{ row.timestamp[4:6] }}-{{ row.timestamp[6:8] }} {{ row.timestamp[9:11] }}:{{ row.timestamp[11:13] }} · answered {{ row.created_at[:16]|replace('T', ' ') }} UTC · visitor {{ row.visitor_tag }}</span>
-                </span>
+        <li class="visitor-answers__item" data-visitor-answer data-detection-id="{{ row.detection_id }}">
+            <input type="checkbox" name="ids" value="{{ row.guest_answer_id }}" class="visitor-answers__check"
+                   id="visitorAnswer{{ row.guest_answer_id }}" aria-label="Select for discarding: {{ row.answer_label }}, photo {{ row.timestamp[:8] }}">
+            <a href="{{ row.photo_url }}" class="visitor-answers__photo" target="_blank" rel="noopener"
+               aria-label="Open the photo large">
+                <img src="{{ row.photo_url }}" alt="Photo answered by a visitor" loading="lazy"
+                     data-visitor-photo data-fallback="{{ row.thumbnail_url or '' }}">
+            </a>
+            <label class="visitor-answers__text" for="visitorAnswer{{ row.guest_answer_id }}">
+                <strong>{{ row.answer_label }}</strong>
+                <span class="visitor-answers__meta">Photo {{ row.timestamp[:4] }}-{{ row.timestamp[4:6] }}-{{ row.timestamp[6:8] }} {{ row.timestamp[9:11] }}:{{ row.timestamp[11:13] }} · answered {{ row.created_at[:16]|replace('T', ' ') }} UTC · visitor {{ row.visitor_tag }}</span>
             </label>
+            {# Enabled once the photo is shown: nothing is accepted unseen. #}
+            <button type="button" class="btn btn--primary visitor-answers__accept" disabled
+                    data-accept='{{ row.accept|tojson }}' data-label="{{ row.answer_label }}"
+                    aria-label="Accept: {{ row.answer_label }}">Accept</button>
+            <p class="visitor-answers__status" role="status" data-visitor-status></p>
         </li>
         {% endfor %}
     </ul>
@@ -53,4 +61,8 @@
     <p class="section">No visitor answers are waiting.</p>
     {% endif %}
 </form>
+{% endblock %}
+
+{% block scripts %}
+<script src="/assets/js/visitor_answers.js?v={{ asset_version }}" defer></script>
 {% endblock %}
