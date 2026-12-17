@@ -139,7 +139,11 @@ def manual_object_update(manual_object_id: int):
         species_key = data.get("species_key")
         if species_key is not None and not isinstance(species_key, str):
             raise HumanLabelError("species is invalid")
-        if bbox is None and not species_supplied:
+        bbox_verdict_supplied = "bbox_verdict" in data
+        bbox_verdict = data.get("bbox_verdict")
+        if bbox_verdict is not None and not isinstance(bbox_verdict, str):
+            raise HumanLabelError("bbox verdict is invalid")
+        if bbox is None and not species_supplied and not bbox_verdict_supplied:
             raise HumanLabelError("manual object update contains no facts")
         with db_service.closing_connection() as conn:
             path_manager = PathManager(str(_shared["output_dir"]))
@@ -153,6 +157,8 @@ def manual_object_update(manual_object_id: int):
                 bbox=bbox,
                 species_supplied=species_supplied,
                 species_key=species_key,
+                bbox_verdict_supplied=bbox_verdict_supplied,
+                bbox_verdict=bbox_verdict,
                 original_path=(
                     path_manager.get_original_path(filename)
                     if bbox is not None

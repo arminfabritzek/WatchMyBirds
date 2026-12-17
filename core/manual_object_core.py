@@ -20,6 +20,8 @@ from core.human_label_core import (
 )
 from utils.species_names import canonical_species_key, is_known_bird_species
 
+BBOX_VERDICTS = frozenset({"suitable", "unsuitable"})
+
 
 @dataclass(frozen=True)
 class ManualObjectDraft:
@@ -59,6 +61,7 @@ def _row_payload(row: sqlite3.Row) -> dict[str, object]:
         },
         "species_key": row["species_key"],
         "species_state": str(row["species_state"]),
+        "human_bbox_verdict": row["bbox_verdict"],
         "revision": int(row["revision"]),
         "provenance": "manually_added",
     }
@@ -98,9 +101,9 @@ def _append_revision(
         INSERT INTO manual_object_revisions (
             manual_object_id, revision, operation, asserted_facts,
             bbox_x, bbox_y, bbox_w, bbox_h, species_key, species_state,
-            context, source_kind, source_ref, installation_id, app_version,
-            created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            bbox_verdict, context, source_kind, source_ref, installation_id,
+            app_version, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             int(row["manual_object_id"]),
@@ -113,6 +116,7 @@ def _append_revision(
             row["bbox_h"],
             row["species_key"],
             row["species_state"],
+            row["bbox_verdict"],
             context,
             source_kind,
             source_ref,
@@ -223,8 +227,17 @@ def update_manual_object(
     species_supplied: bool = False,
     species_key: str | None = None,
     original_path: Path | None = None,
+    bbox_verdict_supplied: bool = False,
+    bbox_verdict: str | None = None,
 ) -> tuple[dict[str, object], bool]:
-    """Update only supplied axes and append one immutable revision."""
+    """Update only supplied axes and append one immutable revision.
+
+    ``bbox_verdict`` is the person's explicit check of the drawn box. A new
+    geometry without an explicit verdict leaves the box unchecked: the earlier
+    check was about a different box.
+    """
+    if bbox_verdict_supplied and bbox_verdict not in {None, *BBOX_VERDICTS}:
+        raise HumanLabelError("bbox verdict is invalid")
     row = _fetch_active(conn, manual_object_id)
     if str(row["image_filename"]) != image_filename.strip():
         raise HumanLabelError("manual object does not belong to image")
@@ -256,6 +269,18 @@ def update_manual_object(
         changed_facts.append("bbox_geometry")
     if species_supplied and next_species != row["species_key"]:
         changed_facts.append("species_identity")
+    if bbox_verdict_supplied:
+        next_verdict = bbox_verdict
+    elif "bbox_geometry" in changed_facts:
+        next_verdict = None
+    else:
+        next_verdict = row["bbox_verdict"]
+    # A check given with a new geometry is about that new box, even when the
+    # stored value stays the same, so the revision records it.
+    if next_verdict != row["bbox_verdict"] or (
+        bbox_verdict_supplied and "bbox_geometry" in changed_facts
+    ):
+        changed_facts.append("bbox_quality")
 
     if not changed_facts:
         return _row_payload(row), False
@@ -268,7 +293,8 @@ def update_manual_object(
         """
         UPDATE manual_objects
         SET bbox_x = ?, bbox_y = ?, bbox_w = ?, bbox_h = ?,
-            species_key = ?, species_state = ?, revision = ?, updated_at = ?
+            species_key = ?, species_state = ?, bbox_verdict = ?, revision = ?,
+            updated_at = ?
         WHERE manual_object_id = ? AND revision = ? AND status = 'active'
         """,
         (
@@ -278,6 +304,7 @@ def update_manual_object(
             next_bbox.h,
             next_species,
             "identified" if next_species else "unknown",
+            next_verdict,
             next_revision,
             updated_at,
             int(manual_object_id),

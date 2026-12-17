@@ -28,6 +28,23 @@ def original(filename: str) -> PathManager:
     return pm
 
 
+def check_manual_box(
+    client: FlaskClient, filename: str, obj: dict, verdict: str | None = "suitable"
+) -> dict:
+    """Give the explicit box check a hand-drawn bird needs before training."""
+    response = client.patch(
+        f"/api/manual-objects/{obj['manual_object_id']}",
+        json=dict(
+            filename=filename,
+            expected_revision=obj["revision"],
+            bbox_verdict=verdict,
+        ),
+        headers={"X-CSRF-Token": "test-csrf-token"},
+    )
+    assert response.status_code == 200, response.get_json()
+    return response.get_json()["object"]
+
+
 def answer(
     client: FlaskClient, filename: str, detection_id: int, **changes: object
 ) -> TestResponse:
@@ -81,7 +98,9 @@ def test_matching_existing_bird_preserves_identity_and_history(
         ) == (0.2, 0.2, 0.3, 0.3)
         assert fetch_review_queue_images(conn, filename=filename) == []
         bundle = build_bundle(conn, path_resolver=pm.get_original_path)
-        assert len(bundle.classifier_ready) == len(bundle.coco["annotations"]) == 1
+        # The quickly drawn box stays unchecked: no training box until checked.
+        assert len(bundle.classifier_ready) == 1
+        assert bundle.coco["annotations"] == []
         assert bundle.classifier_ready[0]["species_key"] == "Passer_domesticus"
         assert bundle.classifier_ready[0]["object_key"] == f"detection:{detection_id}"
     assert post(client, "/api/manual-objects", payload).status_code == 200
@@ -172,7 +191,18 @@ def test_new_manual_bird_reloads_and_exports_once(labeling_case: LabelingCase) -
     response = post(client, "/api/manual-objects", payload)
     assert response.status_code == 200, response.get_json()
     obj = response.get_json()["object"]
+    assert obj["human_bbox_verdict"] is None
     assert post(client, "/api/manual-objects", payload).status_code == 200
+    with db_connection.closing_connection() as conn:
+        bundle = build_bundle(conn, path_resolver=pm.get_original_path)
+        # Until its box is checked, the new bird holds back its whole frame
+        # from box training; its species answer counts at once.
+        assert bundle.coco["annotations"] == []
+        assert {r["object_key"] for r in bundle.classifier_ready} == {
+            f"detection:{tit}",
+            f"manual:{obj['manual_object_id']}",
+        }
+    check_manual_box(client, filename, obj)
     with db_connection.closing_connection() as conn:
         assert len(fetch_sibling_detections(conn, filename)) == 2
         bundle = build_bundle(conn, path_resolver=pm.get_original_path)
@@ -292,6 +322,7 @@ def test_corrected_no_bird_is_not_exported_as_negative(
         },
     )
     assert saved.status_code == 200
+    answer(client, filename, detection_id, bbox_quality="suitable")
     with db_connection.closing_connection() as conn:
         bundle = build_bundle(conn, path_resolver=pm.get_original_path)
         archive = render_canonical_bundle_to_path(
@@ -339,7 +370,7 @@ def test_manual_only_frame_has_geometry_and_auditable_archive(
             request_id="manual-archive-only-bird",
         ),
     )
-    obj = response.get_json()["object"]
+    obj = check_manual_box(client, filename, response.get_json()["object"])
     with db_connection.closing_connection() as conn:
         conn.execute("UPDATE detections SET frame_width=NULL,frame_height=NULL")
         bundle = build_bundle(conn, path_resolver=pm.get_original_path)

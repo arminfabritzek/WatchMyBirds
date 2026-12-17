@@ -804,6 +804,8 @@ def _init_human_label_schema(conn: sqlite3.Connection) -> None:
             species_key TEXT,
             species_state TEXT NOT NULL
                 CHECK(species_state IN ('identified', 'unknown')),
+            bbox_verdict TEXT
+                CHECK(bbox_verdict IN ('suitable', 'unsuitable')),
             revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1),
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
@@ -839,6 +841,7 @@ def _init_human_label_schema(conn: sqlite3.Connection) -> None:
             species_key TEXT,
             species_state TEXT NOT NULL
                 CHECK(species_state IN ('identified', 'unknown')),
+            bbox_verdict TEXT,
             context TEXT NOT NULL
                 CHECK(context IN ('normal_correction', 'targeted_training')),
             source_kind TEXT NOT NULL CHECK(length(trim(source_kind)) > 0),
@@ -852,6 +855,16 @@ def _init_human_label_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    # A hand-drawn box starts unchecked (NULL): it is often drawn quickly just
+    # to record the bird, so only an explicit check makes it a training box.
+    # Stations upgraded from older builds keep their manual boxes unchecked.
+    _ensure_column_on_table(
+        conn,
+        "manual_objects",
+        "bbox_verdict",
+        "TEXT CHECK(bbox_verdict IN ('suitable', 'unsuitable'))",
+    )
+    _ensure_column_on_table(conn, "manual_object_revisions", "bbox_verdict", "TEXT")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS bird_add_requests (

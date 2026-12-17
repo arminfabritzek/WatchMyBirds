@@ -226,7 +226,10 @@ relevant template/JS tests.
 facts and active manual objects. Stable `detection:<id>` and `manual:<id>` keys
 identify birds once per training view. Species crops are independent of unresolved
 neighbors; COCO contains only frames whose objects are all resolved, including
-manually drawn boxes. Historical facts and manual revisions remain audit evidence.
+manually drawn boxes. A manually drawn box is resolved only after the person's
+explicit box check (`manual_objects.bbox_verdict`); its species answer counts
+at once, like a detector box's. Historical facts and manual revisions remain
+audit evidence.
 Manual records never acquire synthetic model predictions. Bundle/rule version 3
 uses sample IDs `<labeling_installation_id>:<24-hex local sample hash>` for both
 object and image samples. Object absence suppresses an older species answer in

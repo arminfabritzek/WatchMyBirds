@@ -222,13 +222,66 @@ def test_the_verdict_stays_offered_in_edit_mode():
     assert view["visible"] is True
 
 
-def test_a_manually_added_bird_gets_no_verdict_control():
-    """A box someone drew themselves needs no verdict on the model's box."""
-    manual = _draft(objectKind="manual", detectionId=None)
+def test_a_saved_hand_drawn_box_can_be_checked_like_any_other():
+    """A box drawn quickly to record a bird is checked later, in the same way."""
+    manual = _draft(
+        objectKey="manual:11", objectKind="manual", detectionId=None, manualObjectId=11
+    )
 
     view = _verdict_visibility(manual, False)
 
-    assert view["visible"] is False
+    assert view == {"visible": True, "active": None}
+
+
+def test_a_box_still_being_drawn_offers_no_check_yet():
+    drawing = _draft(
+        objectKey="draft:1", objectKind="manual", detectionId=None, manualObjectId=None
+    )
+
+    assert _verdict_visibility(drawing, True)["visible"] is False
+
+
+def _effective(draft: dict, initial: dict) -> str | None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable")
+    script = (
+        "const editor = require(" + json.dumps(str(_MODULE)) + ");"
+        "console.log(JSON.stringify({v: editor.effectiveBboxVerdict("
+        + json.dumps(draft)
+        + ", "
+        + json.dumps(initial)
+        + ")}));"
+    )
+    out = subprocess.run(
+        [node, "-e", script], check=True, capture_output=True, text=True
+    ).stdout
+    return json.loads(out)["v"]
+
+
+def test_drawing_a_new_bird_does_not_count_as_checking_its_box():
+    """Unlike redrawing an offered box, a first quick draw is not a verdict."""
+    initial = _draft(objectKind="manual", detectionId=None, manualObjectId=None)
+    drawn = _draft(
+        objectKind="manual",
+        detectionId=None,
+        manualObjectId=None,
+        bbox={"x": 0.5, "y": 0.5, "w": 0.1, "h": 0.1},
+    )
+
+    assert _effective(drawn, initial) is None
+
+
+def test_adjusting_a_saved_hand_drawn_box_checks_it():
+    initial = _draft(objectKind="manual", detectionId=None, manualObjectId=11)
+    adjusted = _draft(
+        objectKind="manual",
+        detectionId=None,
+        manualObjectId=11,
+        bbox={"x": 0.21, "y": 0.2, "w": 0.3, "h": 0.3},
+    )
+
+    assert _effective(adjusted, initial) == "suitable"
 
 
 def test_no_selected_bird_means_no_control():

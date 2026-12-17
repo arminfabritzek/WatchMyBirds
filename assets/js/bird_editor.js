@@ -112,8 +112,14 @@
     // Judging an offered box is a question about what is already on screen,
     // so it is asked while simply viewing a bird — requiring an edit draft
     // first would hide it exactly where it is meant to be answered.
+    // A box being drawn for a new bird is checked only after it is saved:
+    // it is often drawn quickly just to record the bird.
+    function isUnsavedManualBox(item) {
+        return Boolean(item) && item.objectKind === 'manual' && !item.manualObjectId;
+    }
+
     function bboxVerdictView(item, inEditMode) {
-        if (!item || item.objectKind === 'manual' || ['dismissed', 'rejected'].includes(item.objectStatus)) {
+        if (!item || isUnsavedManualBox(item) || ['dismissed', 'rejected', 'retracted'].includes(item.objectStatus)) {
             return { visible: false, active: null };
         }
         return { visible: true, active: item.bboxVerdict || null };
@@ -145,6 +151,7 @@
     // is right; correcting a species says nothing about the geometry, so
     // that axis stays absent rather than being guessed at.
     function effectiveBboxVerdict(draft, initial) {
+        if (isUnsavedManualBox(draft)) return draft.bboxVerdict || null;
         if (initial && !sameBox(draft.bbox, initial.bbox) && !draft.bboxVerdictTouched) {
             return 'suitable';
         }
@@ -153,7 +160,7 @@
 
     function bboxStatusText(item, initial) {
         if (['dismissed', 'rejected'].includes(item.objectStatus)) return 'Dismissed box · restore before assessing';
-        if (item.objectKind === 'manual') return 'Manually drawn box';
+        if (isUnsavedManualBox(item)) return '□ New box · unchecked until you check it after saving';
         const verdict = effectiveBboxVerdict(item, initial);
         const text = verdict === 'suitable' ? '☑ Box confirmed'
             : verdict === 'unsuitable' ? '⚠ Box incorrect' : '□ Box unchecked';
@@ -166,12 +173,11 @@
         const verdict = effectiveBboxVerdict(item, initial);
         const text = bboxStatusText(item, initial);
         const pending = text.includes('Unsaved');
-        const state = pending ? 'pending' : item.objectKind === 'manual' ? 'manual'
+        const state = pending ? 'pending'
             : verdict === 'suitable' ? 'confirmed'
                 : verdict === 'unsuitable' ? 'incorrect' : 'unchecked';
         node.textContent = state === 'confirmed' ? '✓'
-            : state === 'incorrect' ? '!' : state === 'pending' ? '◷'
-                : state === 'manual' ? '✎' : '?';
+            : state === 'incorrect' ? '!' : state === 'pending' ? '◷' : '?';
         node.dataset.verdict = state;
         node.title = text;
         node.setAttribute('aria-label', text);
@@ -296,6 +302,7 @@
             nextBboxVerdict: nextBboxVerdict,
             speciesClickAction: speciesClickAction,
             bboxVerdictView: bboxVerdictView,
+            isUnsavedManualBox: isUnsavedManualBox,
             bboxVerdictClickMode: bboxVerdictClickMode,
             normalize: normalize,
             serializeObject: serializeObject,
@@ -803,7 +810,7 @@
                     picker.title = 'Choose a different species';
                     label.appendChild(picker);
                 }
-                const canConfirmBox = item.objectKind === 'detection'
+                const canConfirmBox = !isUnsavedManualBox(item) && item.objectStatus !== 'retracted'
                     && root.dataset.canModerate === 'true';
                 const boxStatus = document.createElement(canConfirmBox ? 'button' : 'span');
                 if (canConfirmBox) {
@@ -1145,20 +1152,22 @@
         }
 
         async function postBboxVerdict(item, verdict) {
-            if (['dismissed', 'rejected'].includes(item.objectStatus) || saving || stale || !requireAuth()) return;
+            if (['dismissed', 'rejected', 'retracted'].includes(item.objectStatus) || saving || stale || !requireAuth()) return;
             saving = true;
             render(verdict ? 'Saving box verdict…' : 'Clearing box verdict…');
             let message;
             try {
-                const body = {
-                    filename: root.dataset.filename,
-                    detection_id: item.detectionId
-                };
-                let url = '/api/labels/answer';
-                if (verdict) body.bbox_quality = verdict;
-                else body.retract = 'bbox_quality';
+                const manual = item.objectKind === 'manual';
+                const body = manual
+                    ? { filename: root.dataset.filename, expected_revision: item.revision, bbox_verdict: verdict }
+                    : { filename: root.dataset.filename, detection_id: item.detectionId };
+                if (!manual && verdict) body.bbox_quality = verdict;
+                else if (!manual) body.retract = 'bbox_quality';
+                const url = manual
+                    ? '/api/manual-objects/' + encodeURIComponent(item.manualObjectId)
+                    : '/api/labels/answer';
                 const response = await fetch(url, {
-                    method: 'POST',
+                    method: manual ? 'PATCH' : 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
                 });
@@ -1168,6 +1177,8 @@
                 }
                 const next = clone(item);
                 next.bboxVerdict = verdict;
+                // Each check is a new revision of a manual bird; the next save needs it.
+                if (manual) next.revision = Number(payload.object.revision);
                 updateObjects(next);
                 if (!verdict && !document.querySelector('[data-report-state]')) { window.location.reload(); return; }
                 message = verdict === 'suitable' ? 'Box marked as fitting'
@@ -1255,8 +1266,12 @@
                         filename: root.dataset.filename,
                         expected_revision: savingInitial.revision
                     };
-                    if (!sameBox(savingDraft.bbox, savingInitial.bbox)) body.bbox = savingDraft.bbox;
+                    const moved = !sameBox(savingDraft.bbox, savingInitial.bbox);
+                    if (moved) body.bbox = savingDraft.bbox;
                     if (savingDraft.speciesKey !== savingInitial.speciesKey) body.species_key = savingDraft.speciesKey;
+                    // Adjusting a hand-drawn box is its check, like any other box.
+                    const verdict = effectiveBboxVerdict(savingDraft, savingInitial);
+                    if (moved || verdict !== (savingInitial.bboxVerdict || null)) body.bbox_verdict = verdict;
                     response = await fetch('/api/manual-objects/' + encodeURIComponent(savingDraft.manualObjectId), {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
@@ -1524,7 +1539,7 @@
                 const target = objects.find(function (item) {
                     return item.objectKey === boxConfirm.dataset.editorBoxConfirm;
                 });
-                if (target && target.objectKind === 'detection') {
+                if (target && !isUnsavedManualBox(target)) {
                     postBboxVerdict(target, nextBboxVerdict(target.bboxVerdict, 'suitable'));
                 }
                 return;

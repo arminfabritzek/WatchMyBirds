@@ -206,6 +206,19 @@ def test_manual_bundle_is_accepted_by_fiftyone_importer(
     client, filename, detection_id = labeling_case
     pm = add_manual_and_reject_proposal(client, filename, detection_id)
     with db_connection.closing_connection() as conn:
+        manual_id, revision = conn.execute(
+            "SELECT manual_object_id, revision FROM manual_objects"
+        ).fetchone()
+    # A hand-drawn box trains only after the person checks it.
+    checked = client.patch(
+        f"/api/manual-objects/{manual_id}",
+        json=dict(
+            filename=filename, expected_revision=revision, bbox_verdict="suitable"
+        ),
+        headers={"X-CSRF-Token": "test-csrf-token"},
+    )
+    assert checked.status_code == 200, checked.get_json()
+    with db_connection.closing_connection() as conn:
         bundle = build_bundle(conn, path_resolver=pm.get_original_path)
         archive = render_canonical_bundle_to_path(
             bundle,

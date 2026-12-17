@@ -372,9 +372,14 @@ detail modal. It is not a separate labeling mode or page.
    `WmSpeciesPicker` and remains draft state until Save succeeds.
 9. Saving a new manual object asserts only object bird presence, its manual
    geometry, and either a catalog species identity or explicit unknown species.
-   Later saves append revisions only for the changed geometry/species axes.
-   They do not assert bbox quality, image completeness, event approval, or any
-   sibling fact. Manual objects carry no detector/classifier model or score.
+   Its box starts unchecked: it is often drawn quickly just to record the bird,
+   and the person checks or adjusts it later. Later saves append revisions only
+   for the changed geometry, species or box-check axes. The box check is an
+   explicit act (the badge, `Box fits` / `Box is wrong`, or `Save box` after
+   `Adjust box`); a new geometry without one leaves the box unchecked. Saves do
+   not assert image completeness, event approval, or any sibling fact. Manual
+   objects carry no detector/classifier model or score. An unchecked manual
+   box trains nothing (see the training export in ARCHITECTURE.md).
 10. When `original_present = 0`, the shared editor shows a persistent
     `wm-training-export-notice` above its controls. It explains that corrections
     are saved but cannot be exported for training without the original. The
@@ -397,13 +402,14 @@ detail modal. It is not a separate labeling mode or page.
     covers the controls of another. `?` for unchecked,
     a green check for confirmed, and a red `!` for incorrect. Its accessible name
     and tooltip spell out the status; the menu retains the full status text.
-    Pending edits use a clock rather than a saved confirmation check. Manual
-    objects use a pencil without inventing a box-quality fact. Badges retain
+    Pending edits use a clock rather than a saved confirmation check. A saved
+    manual box carries the same badge; a box still being drawn for a new bird
+    offers no check until it is saved. Badges retain
     their screen size in Focus view and avoid resize handles during editing.
     For authenticated operators, the offered-box badge is a keyboard-accessible
     button in browse mode: click to confirm suitable, click again to retract.
-    It targets its own box, including companions, and never changes species.
-    It is disabled while saving, stale, or editing; manual boxes stay read-only.
+    It targets its own box, including companions and saved manual boxes, and
+    never changes species. It is disabled while saving, stale, or editing.
 13. The overflow keeps two box actions (`Box fits`, `Box is wrong`) and a
     non-action status line. Pressing the active action clears that assessment.
     Browse-mode answers save immediately; edit-mode answers say `Unsaved` until
@@ -442,6 +448,8 @@ boxes before creating an identity. A match presents `Correct bird` and highlight
 the candidate; ambiguous matches require a selection. `A different bird — keep
 both` explicitly preserves genuinely overlapping birds. Overlap alone never merges
 objects. Correcting a dismissed detection retains its identity and model proposal.
+A box drawn in this flow stays unchecked, also when it corrects an offered box,
+until the person checks it.
 A new manual object has its own stable identity and no model scores. An explicit
 bird correction replaces a contradictory earlier full-image absence fact while
 preserving history; it does not assert image completeness.

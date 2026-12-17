@@ -125,6 +125,8 @@ def update_manual_object(
     species_supplied: bool = False,
     species_key: str | None = None,
     original_path: Path | None = None,
+    bbox_verdict_supplied: bool = False,
+    bbox_verdict: str | None = None,
 ) -> tuple[dict[str, object], bool]:
     """Persist supplied manual-object axes with optimistic concurrency."""
     return update_manual_object_core(
@@ -141,6 +143,8 @@ def update_manual_object(
         species_supplied=species_supplied,
         species_key=species_key,
         original_path=original_path,
+        bbox_verdict_supplied=bbox_verdict_supplied,
+        bbox_verdict=bbox_verdict,
     )
 
 

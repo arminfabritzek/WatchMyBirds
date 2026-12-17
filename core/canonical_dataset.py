@@ -154,6 +154,40 @@ def _object_resolved_for_od(facts: list[Mapping[str, object]]) -> bool:
     return presence == "present" and _fact_value(facts, "bbox_quality") == "suitable"
 
 
+def _manual_object_readiness(manual: Mapping[str, object]) -> dict[str, list[str]]:
+    """Training reasons for a hand-drawn bird, from the shared readiness rule.
+
+    The box is often drawn quickly just to record the bird, so it trains no
+    detector until the person checks it. The species answer is a separate
+    axis and counts at once, as it does for a detector box.
+    """
+    facts: list[dict[str, object]] = [
+        {"scope": "object", "fact_type": "bird_presence", "answer_value": "present"}
+    ]
+    if manual["bbox_verdict"] is not None:
+        facts.append(
+            {
+                "scope": "object",
+                "fact_type": "bbox_quality",
+                "answer_value": manual["bbox_verdict"],
+            }
+        )
+    identified = manual["species_state"] == "identified"
+    facts.append(
+        {
+            "scope": "object",
+            "fact_type": "species_identity",
+            "answer_value": "corrected" if identified else "unknown",
+            "species_key": manual["species_key"],
+        }
+    )
+    readiness = object_training_readiness(facts)
+    return {
+        "od": list(readiness["od"]["reasons"]),
+        "cls": list(readiness["cls"]["reasons"]),
+    }
+
+
 def read_media_size(path: Path) -> tuple[int, int] | None:
     try:
         with Image.open(path) as image:
@@ -316,6 +350,7 @@ def build_canonical_dataset(
         if manual["status"] != "active":
             continue
         manual_id = int(manual["manual_object_id"])
+        manual_readiness = _manual_object_readiness(manual)
         objects.append(
             {
                 "object_key": f"manual:{manual_id}",
@@ -328,11 +363,9 @@ def build_canonical_dataset(
                 "species_key": manual["species_key"],
                 "presence": "present",
                 "active": True,
-                "resolved_od": True,
-                "od_reasons": [],
-                "cls_reasons": []
-                if manual["species_state"] == "identified"
-                else ["species_unknown"],
+                "resolved_od": manual["bbox_verdict"] == "suitable",
+                "od_reasons": manual_readiness["od"],
+                "cls_reasons": manual_readiness["cls"],
             }
         )
     by_image: dict[str, list[dict[str, object]]] = defaultdict(list)

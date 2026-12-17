@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **Hand-drawn boxes start unchecked.** A box you draw with **Add missing
+  bird** is often quick, just to record the bird, so it no longer counts as a
+  checked box. The bird and its species count at once; the box trains the
+  detector only after you check it (its check button, **Box fits** or **Box is
+  wrong**) or adjust and save it. Boxes drawn before this update start
+  unchecked too, and their photos stay out of box training until you check
+  them.
+
 ### Fixed
 
 - **Hand-added birds count as visits.** A bird you add with **Add missing

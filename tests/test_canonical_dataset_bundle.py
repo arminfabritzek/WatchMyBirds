@@ -467,6 +467,7 @@ def test_manual_birds_are_included_and_prevent_negative_od_export(
         ManualObjectDraft,
         create_manual_object,
         retract_manual_object,
+        update_manual_object,
     )
 
     conn, pm, provenance, partial_ids, *_ = canonical_case
@@ -520,7 +521,36 @@ def test_manual_birds_are_included_and_prevent_negative_od_export(
         assert all(row["decision"] == "excluded" for row in decisions)
         assert all("image_has_positive_objects" in row["reasons"] for row in decisions)
     else:
-        included = [row for row in decisions if row["decision"] == "included"]
+        # A freshly drawn box is unchecked: the whole frame waits for it.
+        assert not [row for row in decisions if row["decision"] == "included"]
+        manual_row = next(
+            row
+            for row in decisions
+            if row["object_key"] == f"manual:{obj['manual_object_id']}"
+        )
+        assert "bbox_quality_unknown" in manual_row["reasons"]
+        update_manual_object(
+            conn,
+            manual_object_id=obj["manual_object_id"],
+            image_filename=filename,
+            expected_revision=1,
+            provenance=provenance,
+            locale="DE",
+            bbox_verdict_supplied=True,
+            bbox_verdict="suitable",
+        )
+        checked = build_canonical_dataset(
+            conn,
+            labeling_installation_id="0123456789abcdef0123456789abcdef",
+            media_exists=lambda name: pm.get_original_path(name).is_file(),
+        )
+        included = [
+            row
+            for row in checked.manifest
+            if row["image_filename"] == filename
+            and row["view"] == view
+            and row["decision"] == "included"
+        ]
         assert len(included) == 2
         assert {row["object_key"] for row in included} == {
             f"detection:{partial_ids[0]}",
@@ -535,7 +565,7 @@ def test_manual_birds_are_included_and_prevent_negative_od_export(
         conn,
         manual_object_id=obj["manual_object_id"],
         image_filename=filename,
-        expected_revision=1,
+        expected_revision=1 if negative else 2,
         provenance=provenance,
     )
     restored = build_canonical_dataset(

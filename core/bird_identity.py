@@ -139,7 +139,10 @@ def add_or_correct_bird(
                 detection_id=detection_id,
                 object_bird_presence="present",
                 bbox_correction=bbox,
-                bbox_quality="suitable",
+                # A box drawn with "Add missing bird" is often quick; it stays
+                # unchecked until the person checks it, also replacing any
+                # earlier check that was about the previous box.
+                retract_bbox_quality=True,
                 species_identity="corrected" if species else "unknown",
                 species_key=species,
             ),
@@ -154,7 +157,7 @@ def add_or_correct_bird(
             "bbox": dict(x=bbox.x, y=bbox.y, w=bbox.w, h=bbox.h),
             "species_key": species,
             "needs_review": species is None,
-            "human_bbox_verdict": "suitable",
+            "human_bbox_verdict": None,
             "provenance": "manually_identified",
         }
         created = False

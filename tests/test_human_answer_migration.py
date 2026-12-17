@@ -35,6 +35,7 @@ def legacy() -> Iterator[sqlite3.Connection]:
     conn.row_factory = sqlite3.Row
     conn.executescript(FIXTURE.read_text())
     conn.execute("ALTER TABLE detections ADD COLUMN trashed_at TEXT")
+    conn.execute("ALTER TABLE manual_objects ADD COLUMN bbox_verdict TEXT")
     from utils.db.observations import recreate_observations_view
 
     recreate_observations_view(conn)

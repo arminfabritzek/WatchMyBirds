@@ -1294,13 +1294,15 @@ def _merge_manual_objects(
             "bbox_h",
             "species_key",
             "species_state",
+            "bbox_verdict",
             "revision",
             "created_at",
             "updated_at",
         ]
+        # Backups from before box checks have no verdict: their boxes stay unchecked.
         inserted = conn.execute(
             f"INSERT INTO manual_objects ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
-            [row[key] for key in columns],
+            [row.get(key) for key in columns],
         )
         mapping[old_id] = inserted.lastrowid
         for revision in conn.execute(
@@ -1321,6 +1323,7 @@ def _merge_manual_objects(
                 "bbox_h",
                 "species_key",
                 "species_state",
+                "bbox_verdict",
                 "context",
                 "source_kind",
                 "source_ref",
@@ -1330,7 +1333,7 @@ def _merge_manual_objects(
             ]
             conn.execute(
                 f"INSERT INTO manual_object_revisions ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
-                [values[key] for key in columns],
+                [values.get(key) for key in columns],
             )
     return mapping
 

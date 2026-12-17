@@ -896,7 +896,7 @@ def _fetch_manual_companions(
     rows = conn.execute(
         f"""
         SELECT manual_object_id, image_filename, bbox_x, bbox_y, bbox_w, bbox_h,
-               species_key, species_state, revision, status
+               species_key, species_state, revision, status, bbox_verdict
         FROM manual_objects
         WHERE image_filename IN ({placeholders}) {"" if include_retracted else "AND status = 'active'"}
         ORDER BY image_filename, manual_object_id
@@ -924,6 +924,7 @@ def _fetch_manual_companions(
                 "human_species_key": species_key,
                 "human_species_source": "manual",
                 "species_state": row["species_state"],
+                "human_bbox_verdict": row["bbox_verdict"],
                 "provenance": "manually_added",
                 "od_class_name": None,
                 "od_confidence": None,
