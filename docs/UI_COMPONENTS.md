@@ -342,7 +342,11 @@ detail modal. It is not a separate labeling mode or page.
 1. `Adjust box` starts from the active object's stored geometry. `Add missing
    bird` is the sole blank-canvas exception: an authenticated operator may
    draw one manual object on an existing stored image. It creates explicit
-   manual object evidence, never a detector proposal or biological event.
+   manual object evidence, never a detector proposal or an event approval.
+   An identified manual bird counts as a visit wherever visits are grouped
+   (Today's Visitors, day counts, gallery visits). The evening report adds it
+   to a species it already lists with a detector photo. It adds no score,
+   offered-box progress or batch-selection target.
 2. `Adjust box` preserves the current `Full` or `Focus` view, and either view
    remains selectable during the edit. `Add missing bird` switches to `Full`
    so the complete drawing canvas is visible. Hovering and dragging a side

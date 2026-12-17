@@ -16,6 +16,7 @@ preserve byte-for-byte.
 
 from __future__ import annotations
 
+import re
 from contextlib import nullcontext
 from datetime import datetime
 from unittest.mock import MagicMock, patch
@@ -609,3 +610,57 @@ def test_manual_archive_photo_has_a_shared_editable_dialog(local_db_app: Flask) 
         html = client.get("/homepage/archive").get_data(as_text=True)
         assert 'id="modal-stream-best--1"' in html
         assert 'data-bs-target="#modal-stream-best--1"' in html
+
+
+def test_todays_visitors_include_a_bird_added_by_hand(seeded_client) -> None:
+    """A manual bird next to a detection is a visit of its own species today."""
+    from web.services.filter_service import FilterContext, resolve_filtered_ids
+
+    client, today_iso = seeded_client
+    filename = f"{today_iso.replace('-', '')}_120000_stream.jpg"
+    with db_connection.closing_connection() as conn:
+        conn.execute(
+            """INSERT INTO manual_objects(image_filename,bbox_x,bbox_y,bbox_w,bbox_h,
+            species_key,species_state,created_at,updated_at)
+            VALUES (?,.6,.6,.1,.1,'Cyanistes_caeruleus','identified','now','now')""",
+            (filename,),
+        )
+        conn.commit()
+
+    _, captured = _capture_index_context(client)
+    context = captured["context"]
+    board = context["today_visitors_board"]
+    tiles = {item["species_key"]: item for item in board["featured"] + board["grid"]}
+    assert set(tiles) == {"Parus_major", "Pica_pica", "Cyanistes_caeruleus"}
+    assert tiles["Cyanistes_caeruleus"]["detection_id"] == -1
+    assert context["dashboard_stats"]["today_visits"] == 3
+    assert context["title"] == "Live • 3 Observations Today"
+    manual_tile = next(d for d in context["visual_summary"] if d["detection_id"] == -1)
+    # The tile's dialog must open the manual object, never a synthetic detection.
+    assert manual_tile["manual_object_id"] == 1
+    assert manual_tile["object_key"] == "manual:1"
+    assert manual_tile["object_kind"] == "manual"
+
+    # Batch actions on the day gallery still select detector objects only.
+    selection = resolve_filtered_ids(
+        FilterContext(surface="gallery", date=today_iso, min_score=0.0)
+    )
+    assert selection.detection_ids
+    assert all(det_id > 0 for det_id in selection.detection_ids)
+
+    gallery = client.get(f"/gallery/{today_iso}")
+    assert gallery.status_code == 200
+    html = gallery.get_data(as_text=True)
+    assert 'data-modal-target="#modal-obs3--1"' in html
+    assert "Species 0/0" not in html
+    # Tiles of a hand-added bird offer no detection-only actions.
+    stream = client.get("/").get_data(as_text=True)
+    # The detail modal's editor rail keeps its controls and disables them per
+    # active box in JavaScript, so only the tile toolbox markup is checked.
+    tile_action = re.compile(
+        r'(class="wm-toolbox__btn[^"]*"\s*|role="menuitem" )'
+        r'data-action="(favorite|move-trash|change-species)" data-detection-id="-1"'
+    )
+    for page in (html, stream):
+        assert 'data-detection-id="-1"' in page
+        assert not tile_action.search(page)

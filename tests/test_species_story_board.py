@@ -197,3 +197,33 @@ def test_story_pool_does_not_spend_its_budget_on_duplicate_detections() -> None:
     pool = _build_story_board_candidate_pool(rows)
     assert len(pool) == 5
     assert len({row["original_name"] for row in pool}) == 5
+
+
+def test_story_board_shows_a_species_seen_only_as_a_manual_bird():
+    """A hand-added bird gets its own tile, built from its stored photo."""
+    detections = [
+        _det(5, "20261217_113159", "Parus_major"),
+        {
+            "detection_id": -11,
+            "manual_object_id": 11,
+            "image_timestamp": "20261217_113159",
+            "original_name": "20261217_113159.jpg",
+            "relative_path": "2026-12-17/20261217_113159.webp",
+            "species_key": "Cyanistes_caeruleus",
+            "score": None,
+            "bbox_x": 0.1,
+            "bbox_y": 0.5,
+            "bbox_w": 0.05,
+            "bbox_h": 0.1,
+        },
+    ]
+
+    board = build_species_story_board(
+        detections,
+        excluded_species={"Unknown_species"},
+        rng=random.Random(1),
+    )
+
+    items = {item["species_key"]: item for item in board["featured"] + board["grid"]}
+    assert set(items) == {"Parus_major", "Cyanistes_caeruleus"}
+    assert items["Cyanistes_caeruleus"]["primary_detection"]["detection_id"] == -11

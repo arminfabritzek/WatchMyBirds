@@ -40,11 +40,14 @@ allow_review_no_bird=true
 ) %}
 {% set can_open_details = allow_details and (modal_target or details_href) %}
 {# Favorite is meaningless on the Trash surface — a discarded tile cannot be favorited. #}
-{% set show_favorite = detection_id and allow_favorite and surface != 'trash' %}
-{% set show_change_species = detection_id and allow_change_species %}
-{% set show_correct_bbox = detection_id and filename and allow_correct_bbox and surface == 'detail_modal' %}
-{% set show_correction_details = detection_id and filename and surface == 'detail_modal' %}
-{% set show_move_to_trash = detection_id and surface != 'trash' and allow_move_to_trash %}
+{# Hand-added birds carry a negative id and have no detection to act on. The
+   detail modal keeps its controls: its bird editor enables them per active box. #}
+{% set has_detection = detection_id and (surface == 'detail_modal' or (detection_id | int(0)) > 0) %}
+{% set show_favorite = has_detection and allow_favorite and surface != 'trash' %}
+{% set show_change_species = has_detection and allow_change_species %}
+{% set show_correct_bbox = has_detection and filename and allow_correct_bbox and surface == 'detail_modal' %}
+{% set show_correction_details = has_detection and filename and surface == 'detail_modal' %}
+{% set show_move_to_trash = has_detection and surface != 'trash' and allow_move_to_trash %}
 {% set show_restore = surface == 'trash' %}
 {#View Details renders as primary on hobby browse-surfaces.
    Stream uses surface='gallery'; Subgallery/Species use 'gallery'/'species'.

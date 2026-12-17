@@ -257,3 +257,67 @@ def test_summarize_observations_keeps_full_event_when_best_score_passes():
     # avg_score = (0.90 + 0.05 + 0.09) / 3 ≈ 0.35
     assert result["summary"]["avg_score"] == 0.35
     assert {det["detection_id"] for det in result["detections"]} == {1, 2, 3}
+
+
+def _manual(manual_object_id: int, ts: str, species: str) -> dict:
+    """A manually added bird as ``hydrate_observations`` returns it."""
+    return {
+        "detection_id": -manual_object_id,
+        "manual_object_id": manual_object_id,
+        "object_key": f"manual:{manual_object_id}",
+        "image_timestamp": ts,
+        "image_filename": f"{ts}.jpg",
+        "species_key": species,
+        "score": None,
+        "bbox_x": 0.5,
+        "bbox_y": 0.5,
+        "bbox_w": 0.1,
+        "bbox_h": 0.1,
+    }
+
+
+def test_manual_bird_counts_as_its_own_visit():
+    """A person-added bird of another species is a visit; it has no score."""
+    dets = [
+        {**_det(5, "20261217_113159"), "species_key": "Parus_major"},
+        _manual(11, "20261217_113159", "Cyanistes_caeruleus"),
+    ]
+
+    result = summarize_observations(dets)
+
+    assert result["summary"]["species_counts"] == {
+        "Parus_major": 1,
+        "Cyanistes_caeruleus": 1,
+    }
+    assert result["summary"]["total_observations"] == 2
+    assert {det["detection_id"] for det in result["detections"]} == {5, -11}
+    # Manual birds carry no model score, so they do not dilute the average.
+    assert result["summary"]["avg_score"] == 0.8
+    manual_obs = next(
+        obs for obs in result["observations"] if obs["species"] == "Cyanistes_caeruleus"
+    )
+    assert manual_obs["detection_ids"] == [-11]
+    assert manual_obs["cover_detection_id"] == -11
+
+
+def test_manual_bird_joins_a_detector_visit_of_its_species():
+    """Same species within the window: one visit, the detector photo leads."""
+    dets = [
+        {**_det(7, "20261217_100000"), "species_key": "Parus_major"},
+        _manual(3, "20261217_100500", "Parus_major"),
+    ]
+
+    obs = group_detections_into_observations(dets)
+
+    assert len(obs) == 1
+    assert sorted(obs[0]["detection_ids"]) == [-3, 7]
+    assert obs[0]["cover_detection_id"] == 7
+    assert obs[0]["best_score"] == 0.8
+
+
+def test_manual_only_day_without_detections_still_has_a_visit():
+    """A day whose only bird was added by hand still shows that visit."""
+    result = summarize_observations([_manual(1, "20261217_080000", "Sitta_europaea")])
+
+    assert result["summary"]["species_counts"] == {"Sitta_europaea": 1}
+    assert result["summary"]["avg_score"] == 0.0

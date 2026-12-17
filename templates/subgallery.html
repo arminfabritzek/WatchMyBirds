@@ -115,7 +115,10 @@
         <span class="wm-tile__name">{{ obs.common_name }}</span>
         <span class="wm-tile__meta">{{ obs.cover_detection.formatted_time }}{% if obs.duration_sec > 0 %} · {{
             obs.duration_display }}{% endif %}</span>
+        {# A visit made only of hand-added birds has no offered box to assess. #}
+        {% if obs.review_progress.total %}
         {{ render_human_review_progress(obs.review_progress, observation=true) }}
+        {% endif %}
         {% if obs.photo_count > 1 %}
         <span class="wm-tile__score"><span class="obs-card__expand-hint">▼</span></span>
         {% endif %}

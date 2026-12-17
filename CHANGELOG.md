@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Hand-added birds count as visits.** A bird you add with **Add missing
+  bird** now shows in Today's Visitors, the day counts and the gallery visits.
+
 ## 0.5.18 - 2026-12-16
 
 ### Added

@@ -894,7 +894,9 @@ def subgallery_route(date):
                 "end_time": obs["end_time"],
                 "review_progress": (
                     human_label_service.summarize_detection_review_progress(
-                        review_states, obs["detection_ids"]
+                        review_states,
+                        # Manual birds (negative ids) are not offered boxes.
+                        [did for did in obs["detection_ids"] if did > 0],
                     )
                 ),
             }

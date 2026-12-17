@@ -241,6 +241,13 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
                 visual_summary.append(
                     {
                         "detection_id": det.get("detection_id"),
+                        # Hand-added birds must open as manual objects, not
+                        # as a detection with a synthetic negative id.
+                        "manual_object_id": det.get("manual_object_id"),
+                        "object_key": det.get("object_key"),
+                        "object_kind": (
+                            "manual" if det.get("manual_object_id") else "detection"
+                        ),
                         "original_name": det.get("original_name") or "",
                         "species_key": view_helpers.get_species_key(det),
                         "common_name": view_helpers.get_common_name(

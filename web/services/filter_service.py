@@ -162,7 +162,10 @@ def _resolve_gallery(ctx: FilterContext) -> ResolvedSelection:
     for obs in observations:
         if threshold > 0 and (obs.get("best_score") or 0.0) < threshold:
             continue
-        detection_ids.extend(obs.get("detection_ids") or [])
+        # Batch actions act on detector objects; manual birds have negative ids.
+        detection_ids.extend(
+            det_id for det_id in obs.get("detection_ids") or [] if det_id > 0
+        )
 
     detection_ids = list(dict.fromkeys(detection_ids))
     return ResolvedSelection(

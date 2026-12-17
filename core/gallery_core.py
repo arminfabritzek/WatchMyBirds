@@ -227,6 +227,17 @@ _OBS_MIN_AREA_SIMILARITY = 0.2
 from core._geom_helpers import ts_to_epoch as _ts_to_epoch  # noqa: E402
 
 
+def _event_member_id(det: dict) -> int | None:
+    """The row's object id as the event builder reads it; manual ids are negative."""
+    raw = det.get("detection_id") or det.get("active_detection_id")
+    raw = raw or det.get("best_detection_id")
+    try:
+        value = int(raw or 0)
+    except (TypeError, ValueError):
+        return None
+    return value or None
+
+
 def group_detections_into_observations(
     detections: list[dict],
     max_gap_sec: float = _OBS_MAX_GAP_SEC,
@@ -279,6 +290,25 @@ def group_detections_into_observations(
             det = {**det, "timestamp": det["image_timestamp"]}
         normalised_detections.append(det)
 
+    # Manually added birds carry ``-manual_object_id`` as their id, and the
+    # event builder only groups positive ids. Group on local indexes, as
+    # Review and the quiz do, so a person-identified bird counts as a visit.
+    # Ascending real ids keep the detector-only grouping and its tie-breaks.
+    real_ids = sorted(
+        {
+            int(_id)
+            for det in normalised_detections
+            if (_id := _event_member_id(det)) is not None
+        }
+    )
+    local_by_real = {real: index for index, real in enumerate(real_ids, start=1)}
+    real_by_local = {index: real for real, index in local_by_real.items()}
+    normalised_detections = [
+        {**det, "detection_id": local_by_real[_event_member_id(det)]}
+        for det in normalised_detections
+        if _event_member_id(det) is not None
+    ]
+
     # Honour the legacy ``max_gap_sec`` parameter when callers tighten
     # the window manually; otherwise fall back to the biological default.
     if max_gap_sec is None or float(max_gap_sec) <= 0:
@@ -312,19 +342,18 @@ def group_detections_into_observations(
 
     observations: list[dict] = []
     for idx, event in enumerate(sorted_events, start=1):
-        member_scores = [
-            score_by_id.get(int(det_id), 0.0) for det_id in event.detection_ids
-        ]
+        member_ids = [real_by_local[local] for local in event.detection_ids]
+        member_scores = [score_by_id.get(det_id, 0.0) for det_id in member_ids]
         best_score = max(member_scores) if member_scores else 0.0
         observations.append(
             {
                 "observation_id": idx,
                 "species": event.species or "unknown",
-                "detection_ids": list(event.detection_ids),
+                "detection_ids": member_ids,
                 "photo_count": event.photo_count,
                 "duration_sec": event.duration_sec,
                 "best_score": best_score,
-                "cover_detection_id": event.cover_detection_id,
+                "cover_detection_id": real_by_local[event.cover_detection_id],
                 "start_time": event.start_time,
                 "end_time": event.end_time,
             }
@@ -476,6 +505,8 @@ def summarize_observations(
         if det_id is None or int(det_id) not in included_ids:
             continue
         included_detections.append(det)
+        if det.get("manual_object_id"):
+            continue  # Manual birds carry no model score to average.
         try:
             total_score += float(det.get("score") or 0.0)
             scored_count += 1
@@ -626,9 +657,10 @@ def _build_story_board_candidate_pool(
 
     def _append_unique(items: list[dict]) -> None:
         for det in items:
+            # Manually added birds use negative ids; only a missing id is invalid.
             det_id = int(det.get("detection_id") or 0)
             image_key = _story_board_image_key(det)
-            if det_id <= 0 or det_id in seen_ids or image_key in seen_images:
+            if not det_id or det_id in seen_ids or image_key in seen_images:
                 continue
             pool.append(det)
             seen_ids.add(det_id)
