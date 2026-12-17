@@ -201,6 +201,68 @@
         return body;
     }
 
+    // Overlapping boxes: a smaller box sits on top so a bird inside another
+    // bird's box stays selectable by clicking it. Ranks start at 1; the
+    // labels and verdict buttons stack above every rank in CSS.
+    function bodyStackRanks(items) {
+        const order = items.map(function (item, index) {
+            return { key: item.objectKey, area: item.bbox.w * item.bbox.h, index: index };
+        }).sort(function (a, b) {
+            return b.area - a.area || a.index - b.index;
+        });
+        const ranks = {};
+        order.forEach(function (entry, rank) { ranks[entry.key] = rank + 1; });
+        return ranks;
+    }
+
+    function rectsOverlap(a, b, gap) {
+        return a.left < b.right + gap && a.right > b.left - gap
+            && a.top < b.bottom + gap && a.bottom > b.top - gap;
+    }
+
+    // Screen position of a box's verdict button: the first corner of the box's
+    // visible part that no label or other verdict covers, else just outside
+    // that corner. Clipping to the viewer keeps it reachable when Focus zoom
+    // pushes the box corner away; small boxes on a phone use the outside spots.
+    function verdictPlacement(box, viewport, size, occupied) {
+        const clip = {
+            left: Math.max(box.left, viewport.left),
+            top: Math.max(box.top, viewport.top),
+            right: Math.min(box.right, viewport.right),
+            bottom: Math.min(box.bottom, viewport.bottom)
+        };
+        if (clip.right - clip.left <= 0 || clip.bottom - clip.top <= 0) return null;
+        const gap = 3;
+        const maxLeft = Math.max(viewport.left, viewport.right - size);
+        const maxTop = Math.max(viewport.top, viewport.bottom - size);
+        const spots = [
+            { left: clip.right - size, top: clip.bottom - size },
+            { left: clip.right - size, top: clip.top },
+            { left: clip.left, top: clip.bottom - size },
+            { left: clip.left, top: clip.top },
+            { left: clip.right + gap, top: clip.bottom - size },
+            { left: clip.right - size, top: clip.bottom + gap },
+            { left: clip.left - size - gap, top: clip.bottom - size },
+            { left: clip.right - size, top: clip.top - size - gap }
+        ].map(function (spot) {
+            const left = Math.min(Math.max(spot.left, viewport.left), maxLeft);
+            const top = Math.min(Math.max(spot.top, viewport.top), maxTop);
+            return { left: left, top: top, right: left + size, bottom: top + size };
+        });
+        const covered = function (spot) {
+            return occupied.reduce(function (sum, other) {
+                const w = Math.min(spot.right, other.right) - Math.max(spot.left, other.left);
+                const h = Math.min(spot.bottom, other.bottom) - Math.max(spot.top, other.top);
+                return sum + (w > 0 && h > 0 ? w * h : 0);
+            }, 0);
+        };
+        return spots.find(function (spot) {
+            return !occupied.some(function (other) { return rectsOverlap(spot, other, 2); });
+        }) || spots.reduce(function (best, spot) {
+            return covered(spot) < covered(best) ? spot : best;
+        });
+    }
+
     function serializeObject(object) {
         return {
             detection_id: object.detectionId,
@@ -227,6 +289,8 @@
 
     if (typeof module === 'object' && module.exports) {
         module.exports = {
+            bodyStackRanks: bodyStackRanks,
+            verdictPlacement: verdictPlacement,
             confirmedSpeciesState: confirmedSpeciesState,
             detectionAnswerBody: detectionAnswerBody,
             nextBboxVerdict: nextBboxVerdict,
@@ -608,6 +672,36 @@
                 const label = node.querySelector('.wm-bird-editor__box-label');
                 if (label) positionShapeLabel(node, label, occupied, scale);
             });
+            nodes.forEach(function (node) {
+                const verdict = node.querySelector('.wm-bird-editor__box-verdict');
+                if (verdict) positionVerdict(node, verdict, occupied, scale);
+            });
+        }
+
+        function positionVerdict(node, verdict, occupied, scale) {
+            const reset = function () {
+                ['left', 'top', 'right', 'bottom', 'transformOrigin'].forEach(function (prop) {
+                    verdict.style[prop] = '';
+                });
+            };
+            // While a box is edited its verdict is a fixed status glyph (CSS).
+            if (mode === 'edit' && node.classList.contains('is-selected')) {
+                reset();
+                return;
+            }
+            const box = node.getBoundingClientRect();
+            const size = verdict.offsetWidth || 28;
+            const spot = verdictPlacement(box, viewer.getBoundingClientRect(), size, occupied);
+            if (!spot) {
+                reset();
+                return;
+            }
+            verdict.style.left = ((spot.left - box.left) / scale) + 'px';
+            verdict.style.top = ((spot.top - box.top) / scale) + 'px';
+            verdict.style.right = 'auto';
+            verdict.style.bottom = 'auto';
+            verdict.style.transformOrigin = '0 0';
+            occupied.push(spot);
         }
 
         function buildShapes() {
@@ -624,6 +718,7 @@
                     if (!visible.some(function (item) { return item.objectKey === candidate.object_key; })) visible.push(matchObject(candidate));
                 });
             }
+            const ranks = bodyStackRanks(visible);
             visible.forEach(function (item, index) {
                 const matchIndex = matchState && matchState.target !== 'new'
                     ? matchState.candidates.findIndex(function (candidate) { return candidate.object_key === item.objectKey; }) : -1;
@@ -639,6 +734,9 @@
                 body.setAttribute('aria-label', 'Select ' + item.commonName);
                 body.setAttribute('aria-pressed', selected ? 'true' : 'false');
                 body.title = 'Select ' + item.commonName;
+                // The box being drawn or adjusted stays grabbable above the rest.
+                body.style.zIndex = String(selected && draft && mode !== 'browse'
+                    ? visible.length + 1 : ranks[item.objectKey]);
                 shape.appendChild(body);
 
                 if (matchIndex >= 0) {

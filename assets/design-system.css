@@ -6608,6 +6608,19 @@ body {
     transform-origin: center center;
 }
 
+/* Boxes create no stacking context of their own. Box bodies get a z-index
+   rank from bird_editor.js (smaller boxes above larger ones); every label,
+   verdict button and handle stacks above all bodies, so a box overlapping
+   another never covers that box's controls. In a crowded image the small
+   verdict button stays above labels; a label it overlaps stays clickable. */
+.wm-bird-editor__box-label {
+    z-index: 1000;
+}
+
+.wm-bird-editor__box-verdict {
+    z-index: 1001;
+}
+
 .wm-bird-editor__layer.is-adding {
     cursor: crosshair;
     pointer-events: auto;
@@ -6630,7 +6643,6 @@ body {
 }
 
 .wm-bird-editor__box.is-selected {
-    z-index: 2;
     border-width: var(--wm-bird-editor-stroke, 1px);
     border-color: #f3bf5d;
     background: rgba(243, 191, 93, 0.07);
@@ -6763,6 +6775,7 @@ button.wm-bird-editor__box-label-name,
     transform: scale(var(--wm-bird-editor-handle-scale, 1));
     transform-origin: center;
     touch-action: none;
+    z-index: 1002;
 }
 
 .wm-bird-editor__handle--n { top: -9px; left: calc(50% - 9px); cursor: ns-resize; }

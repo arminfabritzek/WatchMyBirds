@@ -388,7 +388,13 @@ detail modal. It is not a separate labeling mode or page.
     editor rail. It records the current box verdict through the shared editor
     action and advances only after the save succeeds.
 
-12. Each box carries a compact badge at its lower-right corner: `?` for unchecked,
+12. Each box carries a compact badge, by default at its lower-right corner, in
+    the part of the box visible in the viewer. When Focus zoom cuts that corner
+    off, or another box's label or badge covers it, the badge moves to the next
+    free corner (then just outside the box). Labels, badges and handles of every
+    box stack above all box bodies; among bodies a smaller box lies above a
+    larger one, and the box being adjusted above all. Selecting one box never
+    covers the controls of another. `?` for unchecked,
     a green check for confirmed, and a red `!` for incorrect. Its accessible name
     and tooltip spell out the status; the menu retains the full status text.
     Pending edits use a clock rather than a saved confirmation check. Manual

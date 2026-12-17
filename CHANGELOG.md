@@ -6,6 +6,9 @@
 
 - **Hand-added birds count as visits.** A bird you add with **Add missing
   bird** now shows in Today's Visitors, the day counts and the gallery visits.
+- **Overlapping boxes.** On a photo with several birds, every box keeps its
+  label and check button clickable, a small box inside a larger one can be
+  selected, and in Focus view the check button stays inside the visible image.
 
 ## 0.5.18 - 2026-12-16
 
