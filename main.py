@@ -18,6 +18,7 @@ from config import (
 )
 from logging_config import get_logger
 from utils.cpu_limiter import restrict_to_cpus
+from utils.log_safety import hide_camera_address
 from utils.system_monitor import SystemMonitor
 from utils.telegram_notifier import send_telegram_message
 from web.web_interface import create_web_interface
@@ -97,15 +98,18 @@ def _create_runtime():
     logger.info(
         "STREAM_SOURCE stream_mode=%s video_source=%s reason=%s",
         resolved["effective_mode"],
-        resolved["video_source"][:40] + "..."
-        if len(str(resolved["video_source"])) > 40
-        else resolved["video_source"],
+        hide_camera_address(resolved["video_source"]),
         resolved["reason"],
     )
 
     logger.info(f"Debug mode is {'enabled' if debug_mode else 'disabled'}.")
     _redacted_config = {
-        k: ("***" if k in _SENSITIVE_CONFIG_KEYS else v) for k, v in config.items()
+        k: "***"
+        if k in _SENSITIVE_CONFIG_KEYS
+        else hide_camera_address(v, v)
+        if isinstance(v, str)
+        else v
+        for k, v in config.items()
     }
     logger.debug(f"Configuration: {json.dumps(_redacted_config, indent=2)}")
 

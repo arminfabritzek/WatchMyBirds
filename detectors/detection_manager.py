@@ -39,6 +39,7 @@ from detectors.services.scoring_pipeline import compute_detection_signals
 from logging_config import get_logger
 from utils.cover_selection import cover_sort_key
 from utils.db import get_connection, get_or_create_default_source
+from utils.log_safety import hide_camera_address
 from utils.path_manager import get_path_manager
 
 logger = get_logger(__name__)
@@ -1366,7 +1367,7 @@ class DetectionManager:
 
     def update_source(self, new_source: str) -> None:
         """Updates video source at runtime."""
-        logger.info(f"Updating video source to: {new_source}")
+        logger.info(f"Updating video source to: {hide_camera_address(new_source)}")
         self.video_source = new_source
         self.config["VIDEO_SOURCE"] = new_source
 

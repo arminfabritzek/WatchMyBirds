@@ -42,6 +42,9 @@ class _FakeStream:
     def read(self):
         return b""
 
+    def readline(self, _limit=-1):
+        return b""
+
     def close(self):
         self.closed = True
 

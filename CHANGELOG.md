@@ -14,6 +14,15 @@
 
 ### Fixed
 
+- **Camera stream no longer stops every five minutes.** With an RTSP camera,
+  FFmpeg stopped delivering pictures about five minutes after each start,
+  because nobody read its messages. The station then missed about 35 seconds
+  until it reconnected, roughly an eighth of the time. Its messages are now
+  always read, and up to five per minute appear in the log.
+- **Camera login stays out of the log.** Changing the stream routing mode or
+  the camera could write the camera address with its password into the log.
+  Addresses that can hold a login are now hidden. Older log files are not
+  changed.
 - **Hand-added birds count as visits.** A bird you add with **Add missing
   bird** now shows in Today's Visitors, the day counts and the gallery visits.
 - **Overlapping boxes.** On a photo with several birds, every box keeps its

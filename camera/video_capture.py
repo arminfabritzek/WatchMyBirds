@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from logging_config import get_logger
+from utils.log_safety import hide_camera_address
 
 logger = get_logger(__name__)
 
@@ -98,7 +99,9 @@ class VideoCapture:
         self._last_frame_drop_warn_mono = 0.0
         self._last_read_error_logged = False
         self._health_check_error_state = False
-        self._last_logged_ffmpeg_line = None
+        # A damaged stream can produce many messages per second.
+        self._ffmpeg_log_max_lines = 5
+        self._ffmpeg_log_window_sec = 60.0
         self._preexec_skip_logged = False
         self._startup_initial_frame_wait_sec = 5.0
         self._recovery_initial_frame_wait_sec = 12.0
@@ -122,7 +125,8 @@ class VideoCapture:
         self._pending_reinit_lock = threading.Lock()
 
         logger.debug(
-            f"Initialized VideoCapture with source: {self.source}, stream_type: {self.stream_type}"
+            f"Initialized VideoCapture with source: {self._hide_address(self.source)}, "
+            f"stream_type: {self.stream_type}"
         )
         self._register_instance_for_shutdown()
         self._prime_stream_settings_from_cache()
@@ -179,9 +183,12 @@ class VideoCapture:
         elif isinstance(self.source, int):
             logger.debug("Stream type detected as Webcam.")
             return self.WEBCAM
-        error_msg = f"Unable to determine stream type for source: {self.source}"
+        error_msg = (
+            "Unable to determine stream type for source: "
+            f"{self._hide_address(self.source)}"
+        )
         logger.error(error_msg)
-        raise ValueError(f"Unable to determine stream type for source: {self.source}")
+        raise ValueError(error_msg)
 
     def _setup_capture(
         self,
@@ -294,6 +301,11 @@ class VideoCapture:
         self._cleanup_children(kind="ffmpeg", reason="preparing new FFmpeg start")
         ffmpeg_cmd = [
             "ffmpeg",
+            "-hide_banner",
+            # The progress line would be written twice per second, forever.
+            "-nostats",
+            "-loglevel",
+            "warning",
             "-fflags",
             "nobuffer",
             "-flags",
@@ -314,7 +326,7 @@ class VideoCapture:
             "pipe:",
         ]
 
-        logger.debug(f"FFmpeg command: {' '.join(ffmpeg_cmd)}")
+        logger.debug(f"FFmpeg command: {self._hide_address(' '.join(ffmpeg_cmd))}")
 
         for attempt in range(5):  # Retry up to 5 times
             try:
@@ -333,20 +345,24 @@ class VideoCapture:
 
                 self.ffmpeg_process = subprocess.Popen(ffmpeg_cmd, **popen_kwargs)
                 self.ffmpeg_pid = self.ffmpeg_process.pid
+                # The reader owns stderr: it empties and finally closes it.
+                threading.Thread(
+                    target=self._log_ffmpeg_errors,
+                    args=(self.ffmpeg_process,),
+                    daemon=True,
+                    name="FFmpegMessageThread",
+                ).start()
                 self._register_child(self.ffmpeg_process, kind="ffmpeg")
                 logger.debug(f"FFmpeg process started with pid {self.ffmpeg_pid}.")
                 logger.debug("FFmpeg process started successfully.")
 
-                # Start logging FFmpeg errors if in debug mode
-                if self.debug:
-                    threading.Thread(
-                        target=self._log_ffmpeg_errors, daemon=True
-                    ).start()
-
                 # Verify FFmpeg process is running
-                if self.ffmpeg_process.poll() is not None:
-                    stderr_output = self.ffmpeg_process.stderr.read().decode()
-                    error_msg = f"FFmpeg process terminated prematurely. STDERR: {stderr_output}"
+                returncode = self.ffmpeg_process.poll()
+                if returncode is not None:
+                    error_msg = (
+                        "FFmpeg process terminated prematurely "
+                        f"with return code {returncode}."
+                    )
                     logger.error(error_msg)
                     raise RuntimeError(error_msg)
 
@@ -405,13 +421,13 @@ class VideoCapture:
                             "FFmpeg process did not exit after SIGKILL attempt."
                         )
         finally:
-            for stream in (process.stdout, process.stderr):
-                try:
-                    if stream:
-                        stream.close()
-                except OSError:
-                    # ffmpeg already exited; stream descriptor stale.
-                    pass
+            # stderr belongs to its reader thread, which closes it at the end.
+            try:
+                if process.stdout:
+                    process.stdout.close()
+            except OSError:
+                # ffmpeg already exited; stream descriptor stale.
+                pass
             self._child_registry.pop(pid, None)
             self.ffmpeg_process = None
             self.ffmpeg_pid = None
@@ -465,7 +481,7 @@ class VideoCapture:
             self.stream_height = int(cached["height"])
             self.stream_settings_loaded = True
             logger.debug(
-                f"Cache loaded for source {self.source}: "
+                f"Cache loaded for source {self._hide_address(self.source)}: "
                 f"{self.stream_width}x{self.stream_height}"
             )
         except Exception as cache_error:
@@ -555,7 +571,7 @@ class VideoCapture:
             }
             self._write_cache_atomically(cache_path, data)
             logger.debug(
-                f"Cache overwritten for source {self.source}: "
+                f"Cache overwritten for source {self._hide_address(self.source)}: "
                 f"{self.stream_width}x{self.stream_height} -> {cache_path}"
             )
         except Exception as cache_error:
@@ -593,55 +609,47 @@ class VideoCapture:
         except Exception as cache_error:
             logger.debug(f"Failed to invalidate cache entry: {cache_error}")
 
-    def _log_ffmpeg_errors(self):
+    def _log_ffmpeg_errors(self, process: subprocess.Popen) -> None:
+        """Read FFmpeg's messages until it ends and log a limited number.
+
+        FFmpeg blocks as soon as the pipe is full (64 KB) and then delivers no
+        more frames, so every process needs this reader, whatever the log level.
         """
-        Continuously logs FFmpeg's stderr for debugging purposes, only if debug mode is enabled.
-        """
-        logger.debug("Starting FFmpeg stderr logging.")
-        process = self.ffmpeg_process
-        if not process or not process.stderr:
-            logger.debug("FFmpeg stderr stream not available for logging.")
+        stream = process.stderr
+        if not stream:
             return
+        window_end = 0.0
+        logged = skipped = 0
         try:
-            for line in iter(process.stderr.readline, b""):
-                if line:
-                    line_str = line.decode("utf-8", errors="replace").strip()
-                    # Filter out progress noise and version banner
-                    prefixes_to_ignore = [
-                        "frame=",
-                        "size=",
-                        "ffmpeg version",
-                        "built with",
-                        "configuration:",
-                        "libavutil",
-                        "libavcodec",
-                        "libavformat",
-                        "libavdevice",
-                        "libavfilter",
-                        "libswscale",
-                        "libswresample",
-                        "libpostproc",
-                        "  libavutil",
-                        "  libavcodec",
-                        "  libavformat",
-                        "  libavdevice",
-                        "  libavfilter",
-                        "  libswscale",
-                        "  libswresample",
-                        "  libpostproc",
-                        "  built with",
-                        "  configuration:",
-                    ]
-                    if not any(line_str.startswith(p) for p in prefixes_to_ignore):
-                        if line_str != self._last_logged_ffmpeg_line:
-                            logger.debug(f"FFmpeg STDERR: {line_str}")
-                            self._last_logged_ffmpeg_line = line_str
-                if self.stop_event.is_set():
-                    logger.debug("Stop event set. Ending FFmpeg stderr logging.")
-                    break
-        except Exception as e:
-            logger.error(f"Exception while logging FFmpeg stderr: {e}")
-        logger.debug("FFmpeg stderr logging thread terminated.")
+            # FFmpeg cuts its messages at 1 KB; the limit only bounds memory.
+            for raw in iter(lambda: stream.readline(8192), b""):
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                now = time.monotonic()
+                if now >= window_end:
+                    if skipped:
+                        logger.warning(f"FFmpeg: {skipped} more messages not logged.")
+                    window_end = now + self._ffmpeg_log_window_sec
+                    logged = skipped = 0
+                if logged < self._ffmpeg_log_max_lines:
+                    logged += 1
+                    logger.warning(f"FFmpeg: {self._hide_address(line)}")
+                else:
+                    skipped += 1
+        except (OSError, ValueError) as e:
+            logger.debug(f"Reading FFmpeg messages ended: {e}")
+        finally:
+            if skipped:
+                logger.warning(f"FFmpeg: {skipped} more messages not logged.")
+            try:
+                stream.close()
+            except OSError:
+                # The process is gone; nothing is left to release.
+                pass
+
+    def _hide_address(self, text: object) -> str:
+        return hide_camera_address(text, self.source)
 
     def _get_stream_resolution_ffprobe(self):
         ffprobe_cmd = [
@@ -657,7 +665,9 @@ class VideoCapture:
             self.source,
         ]
 
-        logger.debug(f"Running FFprobe command: {' '.join(ffprobe_cmd)}")
+        logger.debug(
+            f"Running FFprobe command: {self._hide_address(' '.join(ffprobe_cmd))}"
+        )
 
         try:
             output = (
@@ -667,7 +677,7 @@ class VideoCapture:
                 .decode()
                 .strip()
             )
-            logger.debug(f"FFprobe output: {output}")
+            logger.debug(f"FFprobe output: {self._hide_address(output)}")
             width, height = map(int, output.split("\n"))
             self.stream_width = width
             self.stream_height = height
@@ -675,7 +685,10 @@ class VideoCapture:
             self._persist_stream_settings()
             return
         except Exception as ffprobe_error:
-            logger.debug(f"FFprobe failed for resolution detection: {ffprobe_error}")
+            logger.debug(
+                "FFprobe failed for resolution detection: "
+                f"{self._hide_address(ffprobe_error)}"
+            )
 
         # Fallback: use ffmpeg to parse stderr for resolution
         ffmpeg_cmd = [
@@ -692,7 +705,8 @@ class VideoCapture:
         ]
 
         logger.debug(
-            f"Running FFmpeg command for resolution fallback: {' '.join(ffmpeg_cmd)}"
+            "Running FFmpeg command for resolution fallback: "
+            f"{self._hide_address(' '.join(ffmpeg_cmd))}"
         )
 
         try:
@@ -704,7 +718,7 @@ class VideoCapture:
                 check=True,
             )
             stderr_output = result.stderr.decode()
-            logger.debug(f"FFmpeg stderr output:\n{stderr_output}")
+            logger.debug(f"FFmpeg stderr output:\n{self._hide_address(stderr_output)}")
 
             # Parse resolution from stderr
             import re
@@ -724,20 +738,23 @@ class VideoCapture:
                 raise RuntimeError("FFmpeg did not return a parsable resolution.")
         except Exception as ffmpeg_error:
             logger.debug(
-                f"FFmpeg fallback failed for resolution detection: {ffmpeg_error}"
+                "FFmpeg fallback failed for resolution detection: "
+                f"{self._hide_address(ffmpeg_error)}"
             )
             raise RuntimeError(
                 "Unable to determine stream resolution using probe or fallback."
-            ) from ffmpeg_error
+            ) from None  # The cause names the full command with the address.
 
     def _setup_http(self):
         """
         Sets up OpenCV's VideoCapture for HTTP streams.
         """
-        logger.debug(f"Setting up HTTP stream with source: {self.source}")
+        logger.debug(
+            f"Setting up HTTP stream with source: {self._hide_address(self.source)}"
+        )
         self.cap = cv2.VideoCapture(self.source)
         if not self.cap.isOpened():
-            error_msg = f"Failed to open HTTP stream: {self.source}"
+            error_msg = f"Failed to open HTTP stream: {self._hide_address(self.source)}"
             logger.error(error_msg)
             raise RuntimeError(error_msg)
 
@@ -837,8 +854,7 @@ class VideoCapture:
                         retcode = self.ffmpeg_process.poll()
                         if retcode is not None:
                             if not self._health_check_error_state:
-                                # Step 4 (stderr ownership): Do NOT read stderr here.
-                                # Only _log_ffmpeg_errors is the designated consumer.
+                                # Do not read stderr here; _log_ffmpeg_errors owns it.
                                 logger.error(
                                     f"FFmpeg subprocess terminated with return code {retcode}."
                                 )

@@ -6,6 +6,7 @@ from config import (
     update_runtime_settings,
 )
 from logging_config import get_logger
+from utils.log_safety import hide_camera_address
 from web.blueprints.auth import login_required
 from web.security import error_response as _error_response
 from web.security import safe_log_value as _slv
@@ -195,7 +196,7 @@ def cameras_use_route(camera_id: int):
                 }
             ), 400
 
-        logger.info(f"Setting CAMERA_URL to: {uri[:50]}...")
+        logger.info("Setting CAMERA_URL to: %s", _slv(hide_camera_address(uri, uri)))
         update_runtime_settings({"CAMERA_URL": uri})
 
         cfg = get_config()
@@ -211,7 +212,7 @@ def cameras_use_route(camera_id: int):
             "Camera %s activated: mode=%s video_source=%s",
             _slv(camera_id),
             _slv(resolved["effective_mode"]),
-            _slv(resolved["video_source"][:40]),
+            _slv(hide_camera_address(resolved["video_source"])),
         )
 
         return jsonify(

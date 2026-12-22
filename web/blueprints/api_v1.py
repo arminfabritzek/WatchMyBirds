@@ -25,6 +25,7 @@ from flask import Blueprint, jsonify, request
 from config import get_config
 from core.ptz_aim_core import AimBusyError, AimUnavailableError
 from logging_config import get_logger
+from utils.log_safety import hide_camera_address
 from utils.settings import mask_rtsp_url, unmask_rtsp_url
 from web.blueprints.auth import login_required
 from web.power_actions import (
@@ -1284,9 +1285,7 @@ def settings_post():
             logger.info(
                 "STREAM_SOURCE stream_mode=%s video_source=%s reason=%s",
                 resolved["effective_mode"],
-                resolved["video_source"][:40]
-                if resolved["video_source"]
-                else "(empty)",
+                hide_camera_address(resolved["video_source"] or "(empty)"),
                 resolved["reason"],
             )
 
