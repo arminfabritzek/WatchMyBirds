@@ -1382,9 +1382,7 @@ class DetectionManager:
 
         if self.video_capture:
             try:
-                self.video_capture.stop_event.set()
-                if self.video_capture.cap:
-                    self.video_capture.cap.release()
+                self.video_capture.close()
             except Exception as e:
                 logger.error(f"Error stopping video capture: {e}")
             self.video_capture = None

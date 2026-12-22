@@ -28,6 +28,10 @@
 - **Overlapping boxes.** On a photo with several birds, every box keeps its
   label and check button clickable, a small box inside a larger one can be
   selected, and in Focus view the check button stays inside the visible image.
+- **Changing the video source ends the old stream.** When you changed the
+  camera or the stream routing mode, the previous FFmpeg process kept running
+  until the next restart. It held about 120 MB of memory and a connection to
+  the camera. It now ends within a few seconds.
 
 ## 0.5.18 - 2026-12-16
 

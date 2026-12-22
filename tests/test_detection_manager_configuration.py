@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from threading import Event, Lock
+from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -15,7 +15,7 @@ def manager_with_capture() -> tuple[DetectionManager, SimpleNamespace]:
     manager.frame_lock = Lock()
     manager.latest_raw_frame = object()
     manager.latest_raw_timestamp = 1
-    capture = SimpleNamespace(stop_event=Event(), cap=Mock())
+    capture = SimpleNamespace(close=Mock())
     manager.video_capture = capture
     return manager, capture
 
@@ -34,8 +34,7 @@ def test_location_update_preserves_active_capture() -> None:
     )
 
     assert manager.video_capture is capture
-    assert not capture.stop_event.is_set()
-    capture.cap.release.assert_not_called()
+    capture.close.assert_not_called()
     assert manager.latest_raw_frame is frame
     assert manager.latest_raw_timestamp == 1
     assert manager.location_config == location
@@ -51,8 +50,7 @@ def test_changed_source_stops_previous_capture() -> None:
 
     assert manager.video_source == source
     assert manager.config["VIDEO_SOURCE"] == source
-    assert capture.stop_event.is_set()
-    capture.cap.release.assert_called_once_with()
+    capture.close.assert_called_once_with()
     assert manager.video_capture is None
     assert manager.latest_raw_frame is None
     assert manager.latest_raw_timestamp == 0

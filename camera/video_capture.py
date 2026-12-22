@@ -72,6 +72,8 @@ class VideoCapture:
         self.debug = debug
         self.stop_flag = False
         self.stop_event = Event()
+        self._closed = False
+        self._stop_lock = threading.RLock()
         self.cap = None
         self.ffmpeg_process = None
         self.ffmpeg_pid = None
@@ -135,6 +137,12 @@ class VideoCapture:
 
     def start(self):
         """Starts the video stream and background threads."""
+        try:
+            self._start()
+        finally:
+            self._stop_if_closed()
+
+    def _start(self) -> None:
         self.stop_flag = False
         if self.is_running():
             logger.debug("VideoCapture already running.")
@@ -893,7 +901,7 @@ class VideoCapture:
                         if self._health_check_error_state:
                             logger.debug("HTTP stream recovered.")
                             self._health_check_error_state = False
-                time.sleep(5)
+                self.stop_event.wait(5)
         except Exception as e:
             logger.error(f"Health check encountered error: {e}")
         logger.debug("Health check thread is stopping.")
@@ -1303,6 +1311,8 @@ class VideoCapture:
         MUST route through here instead of calling recovery actions directly.
         Enforces: single-flight, cooldown, circuit breaker, timer coalescing.
         """
+        if self._closed:
+            return
         metrics.record("camera_error")
         attempt_id = next(self._recovery_gen)
         now = time.time()
@@ -1393,6 +1403,8 @@ class VideoCapture:
             self._breaker_offline_until - now + 0.1,
         )
         with self._pending_reinit_lock:
+            if self._closed:
+                return
             if self._pending_reinit_timer is not None:
                 self._pending_reinit_timer.cancel()
                 logger.debug("event=reinit_timer_replaced old_timer_cancelled=true")
@@ -1461,6 +1473,7 @@ class VideoCapture:
             logger.debug(f"Reinitialization failed: {e}")
             raise  # let request_recovery handle scheduling
         finally:
+            self._stop_if_closed()
             self.reinit_lock.release()
 
     def get_frame_sample(self) -> CapturedFrame | None:
@@ -1477,11 +1490,27 @@ class VideoCapture:
         sample = self.get_frame_sample()
         return sample.frame if sample is not None else None
 
+    def close(self) -> None:
+        """Stop for good; unlike after stop(), recovery cannot start it again."""
+        self._closed = True
+        self.stop()
+
+    def _stop_if_closed(self) -> None:
+        # close() may arrive while another thread is starting FFmpeg or
+        # recovering the stream; that thread then releases what it just opened.
+        if self._closed:
+            self.stop()
+
     def stop(self):
         """Stops the video stream and releases resources."""
-        logger.debug("Releasing resources...")
+        # Blocking reads and waits end at once, also while another stop() runs.
         self.stop_event.set()
         self.stop_flag = True
+        with self._stop_lock:
+            self._release_resources()
+
+    def _release_resources(self) -> None:
+        logger.debug("Releasing resources...")
 
         # Stop FFmpeg first so blocking pipe reads in reader thread are unblocked.
         self._terminate_ffmpeg_process(reason="stop()")
