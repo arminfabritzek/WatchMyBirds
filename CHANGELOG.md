@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.19 - 2026-12-23
+
 ### Changed
 
 - **Hand-drawn boxes start unchecked.** A box you draw with **Add missing
