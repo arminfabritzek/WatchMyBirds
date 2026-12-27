@@ -79,8 +79,7 @@
                     class="trash-item__type-badge {% if item.trash_type == 'image' %}trash-item__type-badge--image{% endif %}">
                     {% if item.trash_type == 'detection' %}Rejected{% else %}No Bird{% endif %}
                 </span>
-                <img src="{{ item.display_path }}" alt="{{ item.common_name }}" class="trash-item__image"
-                    onerror="this.src='/assets/placeholder.svg'; this.onerror=null;">
+                <img src="{{ item.display_path }}" alt="{{ item.common_name }}" class="trash-item__image">
                 <div class="trash-item__info">
                     <div class="trash-item__name">{{ item.common_name }}</div>
                     <div class="trash-item__time">{{ item.formatted_time }}</div>

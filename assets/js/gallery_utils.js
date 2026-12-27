@@ -2023,6 +2023,14 @@ function loadDeferredViewerImages(scope) {
             || !/^[A-Za-z0-9_\-./?&=#]+$/.test(safeTarget)) {
             return;
         }
+        // Opening the view again is a fresh try for a photo that failed.
+        const failed = img.complete && img.naturalWidth === 0;
+        if (failed) {
+            const viewer = img.closest('.wm-image-viewer');
+            if (viewer) viewer.classList.remove('wm-image-viewer--failed');
+            // WebKit sends no request when a failed image gets the same URL again.
+            img.removeAttribute('src');
+        }
         if (img.getAttribute('src') !== safeTarget) {
             img.src = safeTarget;
         }

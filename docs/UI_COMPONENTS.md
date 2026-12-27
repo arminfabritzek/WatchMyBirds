@@ -1085,6 +1085,14 @@ The segmented view control is rendered only when a valid bbox exists. Its
 saved preference follows the viewer scope, and `Focus` is re-applied to the
 active box after `wmb:active-detection-change`.
 
+**Loading and failure.** While its photo loads, the viewer keeps a stable area
+with a spinner. A height limit may only come from a loaded photo and is measured
+without the previous limit, never from the photo it just limited.
+`assets/js/image_retry.js` covers photos under `/uploads/derivatives/` and
+`/uploads/originals/` and Review thumbnails: up to three more requests after 2, 5 and 15 seconds, then a placeholder tile or a message in
+the viewer. Do not add per-image `onerror` handlers; an image that needs its own
+fallback opts out with `data-no-retry`.
+
 ---
 
 ## 5. Tile Toolbox (wm-toolbox)

@@ -7,9 +7,10 @@ area was then measured from the photo it had just limited (43 x 24 px).
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
-from threading import Thread
+from threading import BoundedSemaphore, Thread
 from typing import Any
 
 import cv2
@@ -85,27 +86,42 @@ def _seed_photos(app_config_dir: Path, count: int) -> None:
 
 
 @pytest.fixture
-def base_url(local_db_app: Flask) -> Iterator[str]:
+def base_url(local_db_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    # The test server notices closed pages late; do not inherit their places.
+    monkeypatch.setattr(
+        "web.blueprints.live_stream._live_client_slots",
+        BoundedSemaphore(8),
+        raising=False,
+    )
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
 
 
-@pytest.fixture
-def chromium() -> Iterator[Any]:
+@pytest.fixture(params=["chromium", "firefox", "webkit"])
+def browser(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Any]:
+    """Every engine that is installed; WebKit stands for Safari and iPhones."""
     api = pytest.importorskip("playwright.sync_api")
+    # macOS 27 denies Firefox started from a terminal its usual data folder
+    # (Mozilla bug 2060476). Other engines ignore these variables.
+    data = str(tmp_path_factory.mktemp("firefox"))
+    env = {**os.environ, "MOZ_APP_DATA": data, "MOZ_LOCAL_APP_DATA": data}
     with api.sync_playwright() as playwright:
         try:
-            browser = playwright.chromium.launch()
-        except Exception:
-            pytest.skip("Chromium for Playwright is unavailable")
-        yield browser
-        browser.close()
+            engine = getattr(playwright, request.param).launch(env=env)
+        except api.Error as error:
+            if "Executable doesn't exist" in str(error) or "dependencies" in str(error):
+                pytest.skip(f"{request.param} for Playwright is unavailable")
+            raise
+        yield engine
+        engine.close()
 
 
-def _open_page(chromium: Any, url: str, viewport: str, mode: str) -> Any:
-    page = chromium.new_page(viewport=VIEWPORTS[viewport])
+def _open_page(browser: Any, url: str, viewport: str, mode: str) -> Any:
+    page = browser.new_page(viewport=VIEWPORTS[viewport])
     page.add_init_script(
         "if (!localStorage.wmb_modal_zoom_pref)"
         f" localStorage.wmb_modal_zoom_pref = '{mode}'"
@@ -148,10 +164,10 @@ def _assert_full_size(page: Any, viewport: str) -> dict:
 @pytest.mark.parametrize("count", [1, 3])
 @pytest.mark.parametrize("viewport", ["desktop", "phone"])
 def test_delayed_photo_reaches_full_size(
-    base_url: str, chromium: Any, tmp_path: Path, viewport: str, count: int
+    base_url: str, browser: Any, tmp_path: Path, viewport: str, count: int
 ) -> None:
     _seed_photos(tmp_path / "output", count)
-    page = _open_page(chromium, base_url + SPECIES_URL, viewport, "zoom")
+    page = _open_page(browser, base_url + SPECIES_URL, viewport, "zoom")
     held: list[Any] = []
     page.route(OPTIMIZED, lambda route: held.append(route))
     _open_first_photo(page)
@@ -179,10 +195,10 @@ def test_delayed_photo_reaches_full_size(
 
 @pytest.mark.parametrize("viewport", ["desktop", "phone"])
 def test_previous_next_and_cached_photo_keep_full_size(
-    base_url: str, chromium: Any, tmp_path: Path, viewport: str
+    base_url: str, browser: Any, tmp_path: Path, viewport: str
 ) -> None:
     _seed_photos(tmp_path / "output", 3)
-    page = _open_page(chromium, base_url + SPECIES_URL, viewport, "zoom")
+    page = _open_page(browser, base_url + SPECIES_URL, viewport, "zoom")
     held: list[Any] = []
     page.route(OPTIMIZED, lambda route: held.append(route))
     _open_first_photo(page)
@@ -205,10 +221,10 @@ def test_previous_next_and_cached_photo_keep_full_size(
 
 
 def test_photo_grows_again_with_the_window(
-    base_url: str, chromium: Any, tmp_path: Path
+    base_url: str, browser: Any, tmp_path: Path
 ) -> None:
     _seed_photos(tmp_path / "output", 2)
-    page = _open_page(chromium, base_url + SPECIES_URL, "desktop", "full")
+    page = _open_page(browser, base_url + SPECIES_URL, "desktop", "full")
     _open_first_photo(page)
     full = _assert_full_size(page, "desktop")
     page.set_viewport_size({"width": 1280, "height": 480})
