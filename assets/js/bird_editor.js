@@ -377,6 +377,7 @@
         let stale = false;
         let pendingObjects = null;
         let matchState = null;
+        let imageObserver = null;
 
         const status = root.querySelector('[data-editor-status]');
         const matchPanel = root.querySelector('[data-editor-match]');
@@ -532,13 +533,30 @@
             });
         }
 
+        function photoLoaded() {
+            return img.complete && img.naturalWidth > 0
+                && !viewer.classList.contains('wm-image-viewer--loading');
+        }
+
+        /* The region's height follows its content, so it only says how much
+           room there is while the photo inside carries no limit of its own.
+           Measure without the previous limit; otherwise a limit taken from a
+           small region (a photo still loading, a smaller window) would keep
+           the region small and could never be lifted again. */
+        function limitPhotoHeight(region) {
+            const previous = img.style.maxHeight;
+            img.style.maxHeight = '';
+            if (photoLoaded() && region.clientHeight > 0) {
+                img.style.maxHeight = region.clientHeight + 'px';
+            }
+            // Our own style writes must not trigger another sync.
+            if (imageObserver) imageObserver.takeRecords();
+            if (img.style.maxHeight !== previous) root.style.width = '';
+        }
+
         function syncLayer() {
             const region = viewer.closest('.wm-modal__image');
-            if (region && region.clientHeight > 0) {
-                const cap = region.clientHeight + 'px';
-                if (img.style.maxHeight !== cap) img.style.maxHeight = cap;
-                root.style.width = '';
-            }
+            if (region) limitPhotoHeight(region);
             const g = geometry();
             if (img.clientWidth <= 0 || img.clientHeight <= 0 || g.contentW <= 0 || g.contentH <= 0) return;
             layer.style.left = g.left + 'px';
@@ -1728,7 +1746,7 @@
             }
         }, listenerOptions);
         window.addEventListener('resize', syncLayer, listenerOptions);
-        const imageObserver = new MutationObserver(syncLayer);
+        imageObserver = new MutationObserver(syncLayer);
         imageObserver.observe(img, { attributes: true, attributeFilter: ['style'] });
         function syncFinishedTransform(event) {
             if (event.target === img && event.propertyName === 'transform') syncLayer();

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Large photo no longer stays tiny.** Since 0.5.18, a photo that was still
+  loading when its large view opened could stay about 40 x 20 pixels small,
+  mostly on slow connections. The view now keeps a stable area with a spinner
+  and shows the photo at full size, also after the window changes its size.
+
 ## 0.5.19 - 2026-12-23
 
 ### Changed

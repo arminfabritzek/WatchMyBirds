@@ -5770,6 +5770,16 @@ body {
     max-height: 100%;
 }
 
+/* Until the photo arrives nothing inside the viewer has a height. Keep a
+   stable area for the spinner; 40vh leaves room for header and rail on phones. */
+.wm-modal__body:has(.wm-bird-editor) .wm-image-viewer--loading {
+    min-height: max(180px, min(420px, 40vh));
+}
+
+.wm-image-viewer--loading .wm-bird-editor__layer {
+    visibility: hidden;
+}
+
 /* Modal-image sizing correction.
    A prior version added `display: flex; justify-content: center`
    to .wm-modal__image .wm-image-viewer AND `object-fit: contain` to
