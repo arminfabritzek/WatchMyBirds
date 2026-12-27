@@ -624,12 +624,17 @@ def start_telemetry_scheduler(check_interval: int = 300) -> threading.Thread:
     return t
 
 
+# These routes answer 503 only when all their places are taken, on purpose.
+_LIMITED_ENDPOINTS = frozenset({"live_stream.detections_sse", "stream.video_feed"})
+
+
 def record_web_response(
     endpoint: str | None, method: str, status: int, authenticated: bool
 ) -> None:
     if not authenticated:
         return
-    if status >= 500:
+    refused = status == 503 and endpoint in _LIMITED_ENDPOINTS
+    if status >= 500 and not refused:
         metrics.record("web_error")
     if not 200 <= status < 300:
         return
