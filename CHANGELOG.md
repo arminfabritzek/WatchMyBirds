@@ -24,6 +24,11 @@
 - **No birds in full image works again after a loading error in Safari.** When
   the full photo failed to load once, asking again for the same photo did nothing.
 
+### Security
+
+- Updated libraries for network access (urllib3) and for reading settings files
+  (PyYAML) close several known security gaps.
+
 ## 0.5.19 - 2026-12-23
 
 ### Changed
