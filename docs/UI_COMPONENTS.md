@@ -1090,7 +1090,9 @@ with a spinner. A height limit may only come from a loaded photo and is measured
 without the previous limit, never from the photo it just limited.
 `assets/js/image_retry.js` covers photos under `/uploads/derivatives/` and
 `/uploads/originals/` and Review thumbnails: up to three more requests after 2, 5
-and 15 seconds, then a placeholder tile or a message in the viewer. Do not add
+and 15 seconds, then a placeholder tile or a message in the viewer. The tile
+uses the theme's colours, and "photo could not be loaded" follows the bird's name
+in its `alt` and in the `aria-label` of a link or button around it. Do not add
 per-image `onerror` handlers; an image that needs its own fallback opts out with
 `data-no-retry`.
 

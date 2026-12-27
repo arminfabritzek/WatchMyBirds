@@ -15,7 +15,8 @@
   capacity, end when a page is closed, and pause in background tabs.
 - **Failed photos are tried again.** A photo that fails to load is requested
   up to three more times. If that fails too, a clear placeholder appears
-  instead of a broken image or an endless spinner.
+  instead of a broken image or an endless spinner. It fits the light and the
+  dark design, and screen readers say that the photo of this bird is missing.
 - **Fallback video comes back.** When the live view falls back to simple video,
   two pages can show it at once. While the camera delivered no picture, a closed
   page kept its place for up to 30 minutes, so other pages got no video. A place
