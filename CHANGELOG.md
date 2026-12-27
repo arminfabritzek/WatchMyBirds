@@ -21,6 +21,8 @@
   two pages can show it at once. While the camera delivered no picture, a closed
   page kept its place for up to 30 minutes, so other pages got no video. A place
   is now free again about a second after its page closes.
+- **No birds in full image works again after a loading error in Safari.** When
+  the full photo failed to load once, asking again for the same photo did nothing.
 
 ## 0.5.19 - 2026-12-23
 

@@ -7,12 +7,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from flask import Flask
 
-from tests.test_photo_view_browser import SPECIES_URL, _seed_photos
+from tests.browser_helpers import submit_login
+from tests.test_photo_view_browser import (
+    SPECIES_URL,
+    VIEWPORTS,
+    _seed_photos,
+)
 from tests.test_photo_view_browser import base_url as base_url
 from tests.test_photo_view_browser import browser as browser
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
-from tests.test_thumbnail_loading import THUMBS, _failing_page, _run_retries
+from tests.test_thumbnail_loading import (
+    OPTIMIZED,
+    THUMBS,
+    _failing_page,
+    _run_retries,
+)
 
 pytestmark = pytest.mark.browser
 
@@ -102,3 +113,50 @@ def test_a_label_on_the_link_does_not_hide_the_missing_photo(
     assert label
     _run_retries(page, requests, first=1, total=4)
     assert page.get_by_role("link", name=f"{label}, {NOTICE}", exact=True).count() == 1
+
+
+@pytest.mark.parametrize("viewport", ["desktop", "phone"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_no_birds_preview_loads_again_after_an_error(
+    local_db_app: Flask,
+    base_url: str,
+    browser: Any,
+    tmp_path: Path,
+    viewport: str,
+    theme: str,
+) -> None:
+    _seed_photos(tmp_path / "output", 1)
+    page = browser.new_page(viewport=VIEWPORTS[viewport])
+    page.set_default_timeout(8000)
+    page.add_init_script(f"localStorage.setItem('wmb-theme', '{theme}')")
+    page.goto(base_url + "/login")
+    submit_login(page)
+    page.goto(base_url + "/species")
+    requests: list[str] = []
+
+    def handle(route: Any) -> None:
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route(f"**{OPTIMIZED}**", handle)
+    ask = """() => { window.asked = window.wmConfirmFullImageNoBird([{
+        filename: '20261014_100000_photo0.jpg',
+        fullSrc: '/uploads/derivatives/optimized/2026-10-14/20261014_100000_photo0.webp',
+    }]).then(answer => { window.answer = answer; }); }"""
+    dialog = page.locator("#wm-no-bird-confirm")
+
+    page.evaluate(ask)
+    page.wait_for_function("() => window.answer === false")
+    assert dialog.is_hidden()
+
+    page.evaluate("window.answer = undefined")
+    page.evaluate(ask)
+    dialog.wait_for(state="visible")
+    assert len(requests) == 2
+    preview = dialog.locator("[data-no-bird-confirm-preview]")
+    assert preview.evaluate("i => i.naturalWidth") == 1920
+    dialog.get_by_role("button", name="Cancel").click()
+    page.wait_for_function("() => window.answer === false")
