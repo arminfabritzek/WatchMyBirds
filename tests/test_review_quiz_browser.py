@@ -6,11 +6,13 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from io import BytesIO
 from threading import Thread
 from typing import Any
 
 import pytest
 from flask import Flask
+from PIL import Image
 from werkzeug.serving import make_server
 
 from tests.browser_helpers import open_browser, submit_login
@@ -131,6 +133,14 @@ def test_quiz_series_dialog_counts_collapsed_photos_and_undoes(
     quiz_page: tuple[Any, list[int]], width: int, theme: str
 ) -> None:
     page, ids = quiz_page
+    # No photo files are seeded. Without this answer the large view gets a 404
+    # and changes to the thumbnail, before or after its address is checked.
+    photo = BytesIO()
+    Image.new("RGB", (400, 300), (115, 130, 110)).save(photo, "WEBP")
+    page.route(
+        "**/api/review/quiz/photo/5000",
+        lambda route: route.fulfill(content_type="image/webp", body=photo.getvalue()),
+    )
     page.set_viewport_size({"width": width, "height": 860})
     page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
     quiz = page.locator("#reviewQuiz")
