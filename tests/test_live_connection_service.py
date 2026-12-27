@@ -2,16 +2,45 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from collections.abc import Iterator
+from contextlib import suppress
+from threading import Thread
+from unittest.mock import MagicMock, patch
 
+import pytest
 from flask import Flask
 from werkzeug.test import create_environ
 
+import main
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from web.services.live_connection_service import LiveConnections
 from web.web_interface import create_web_interface
 
 LIVE_URL = "/api/v1/stream/detections/sse"
+
+
+@pytest.fixture
+def waitress_port(local_db_app: Flask) -> Iterator[int]:
+    """The app on Waitress with exactly the options main() passes."""
+    from waitress.server import create_server
+
+    runtime = (local_db_app, MagicMock())
+    with (
+        patch.object(main, "_create_runtime", return_value=runtime),
+        patch("waitress.serve") as serve,
+        patch("signal.signal"),
+    ):
+        main.main()
+    options = {**serve.call_args.kwargs, "host": "127.0.0.1", "port": 0}
+    server = create_server(local_db_app, **options)
+
+    def run() -> None:
+        with suppress(OSError):  # the closed socket ends the loop
+            server.run()
+
+    Thread(target=run, daemon=True).start()
+    yield server.effective_port
+    server.close()
 
 
 def test_limit_and_returned_place() -> None:

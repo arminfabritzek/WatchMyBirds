@@ -16,6 +16,10 @@
 - **Failed photos are tried again.** A photo that fails to load is requested
   up to three more times. If that fails too, a clear placeholder appears
   instead of a broken image or an endless spinner.
+- **Fallback video comes back.** When the live view falls back to simple video,
+  two pages can show it at once. While the camera delivered no picture, a closed
+  page kept its place for up to 30 minutes, so other pages got no video. A place
+  is now free again about a second after its page closes.
 
 ## 0.5.19 - 2026-12-23
 
