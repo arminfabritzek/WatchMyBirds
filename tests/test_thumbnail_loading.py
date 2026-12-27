@@ -11,7 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
-from threading import BoundedSemaphore, Thread
+from threading import Thread
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -37,18 +37,9 @@ LIVE_URL = "/api/v1/stream/detections/sse"
 
 
 @pytest.fixture
-def waitress_port(
-    local_db_app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[int]:
+def waitress_port(local_db_app: Flask) -> Iterator[int]:
     """The app on Waitress with exactly the options main() passes."""
     from waitress.server import create_server
-
-    # Pages from earlier browser tests may still hold places in this process.
-    monkeypatch.setattr(
-        "web.blueprints.live_stream._live_client_slots",
-        BoundedSemaphore(8),
-        raising=False,
-    )
 
     runtime = (local_db_app, MagicMock())
     with (

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from threading import BoundedSemaphore, Thread
+from threading import Thread
 from typing import Any
 
 import cv2
@@ -86,13 +86,7 @@ def _seed_photos(app_config_dir: Path, count: int) -> None:
 
 
 @pytest.fixture
-def base_url(local_db_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    # The test server notices closed pages late; do not inherit their places.
-    monkeypatch.setattr(
-        "web.blueprints.live_stream._live_client_slots",
-        BoundedSemaphore(8),
-        raising=False,
-    )
+def base_url(local_db_app: Flask) -> Iterator[str]:
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"

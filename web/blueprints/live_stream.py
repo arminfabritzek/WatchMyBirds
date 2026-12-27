@@ -12,28 +12,22 @@ read endpoint.
 from __future__ import annotations
 
 import json
-import threading
 
-from flask import Blueprint, Response, request, stream_with_context
+from flask import Blueprint, Response, current_app, request, stream_with_context
 
 from logging_config import get_logger
 from utils.live_event_bus import get_bus
+from web.services.live_connection_service import LiveConnections
 
 logger = get_logger(__name__)
 
 live_stream_bp = Blueprint("live_stream", __name__, url_prefix="/api/v1/stream")
 
-# Every open page holds one connection, and each holds one server thread for
-# as long as it is open. main.py reserves this many threads on top of those for
-# ordinary requests, so pages left open can never block photos and pages.
-MAX_LIVE_CLIENTS = 8
-_live_client_slots = threading.BoundedSemaphore(MAX_LIVE_CLIENTS)
-
 
 @live_stream_bp.get("/detections/sse")
 def detections_sse() -> Response | tuple[str, int, dict[str, str]]:
-    slots = _live_client_slots
-    if not slots.acquire(blocking=False):
+    connections: LiveConnections = current_app.extensions["live_connections"]
+    if not connections.try_open():
         return (
             "Too many live pages are open.\n",
             503,
@@ -60,11 +54,11 @@ def detections_sse() -> Response | tuple[str, int, dict[str, str]]:
 
     def release() -> None:
         bus.unsubscribe(sub_id)
-        slots.release()
+        connections.close()
 
     response = Response(generate(), mimetype="text/event-stream")
     # Not a ``finally`` in the generator: that never runs when the client
-    # leaves before the first byte, and the slot would be lost.
+    # leaves before the first byte, and the place would be lost.
     response.call_on_close(release)
     # Tell nginx and friends NOT to buffer this — SSE depends on
     # immediate flushing per event. ("Connection" is a hop-by-hop

@@ -285,11 +285,11 @@ REQUEST_THREADS = 8
 
 def server_options() -> dict[str, int]:
     """Waitress settings: long-lived streams get threads of their own."""
-    from web.blueprints.live_stream import MAX_LIVE_CLIENTS
     from web.blueprints.stream import MAX_VIDEO_FEEDS
+    from web.services.live_connection_service import MAX_LIVE_CONNECTIONS
 
     return {
-        "threads": REQUEST_THREADS + MAX_LIVE_CLIENTS + MAX_VIDEO_FEEDS,
+        "threads": REQUEST_THREADS + MAX_LIVE_CONNECTIONS + MAX_VIDEO_FEEDS,
         # Lets a stream notice that its page was closed. Without it the
         # thread stays busy until a later write fails, 20 seconds or more.
         "channel_request_lookahead": 1,
