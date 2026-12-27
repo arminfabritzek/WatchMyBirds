@@ -12,10 +12,13 @@ from werkzeug.serving import make_server
 
 from config import get_config
 from core.human_label_core import HumanAnswer, LabelProvenance, record_human_answer
+from tests.browser_helpers import open_browser, submit_login
 from tests.labeling_helpers import _seed
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.path_manager import PathManager
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -27,7 +30,6 @@ def test_export_download_repeat_and_receipt(
     theme: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
     paths = PathManager(get_config()["OUTPUT_DIR"])
     filename = "20261001_120000_answer.jpg"
@@ -66,8 +68,7 @@ def test_export_download_repeat_and_receipt(
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    with sync_playwright() as api:
-        browser = api.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(
             viewport={"width": width, "height": 900},
             color_scheme=theme,
@@ -79,8 +80,7 @@ def test_export_download_repeat_and_receipt(
         try:
             base = f"http://127.0.0.1:{server.server_port}"
             page.goto(base + "/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             page.goto(base + "/admin/canonical-dataset")
             assert page.locator("html").get_attribute("data-theme") == theme
             waiting_notice = page.get_by_role("status").filter(
@@ -172,7 +172,6 @@ def test_export_download_repeat_and_receipt(
             assert errors == []
         finally:
             release.set()
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
             cache = local_db_app.extensions.get("station_report")

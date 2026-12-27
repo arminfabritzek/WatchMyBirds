@@ -13,8 +13,11 @@ import pytest
 from flask import Flask
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser, submit_login
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
+
+pytestmark = pytest.mark.browser
 
 VISIT_PHOTOS = 30
 # The last photos of the visit look like Rock Doves to the model.
@@ -74,12 +77,7 @@ def _seed_visit() -> list[int]:
 
 @contextmanager
 def _open_homepage(app: Flask, *, login: bool) -> Iterator[Any]:
-    api = pytest.importorskip("playwright.sync_api")
-    with api.sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except api.Error as error:
-            pytest.skip(f"chromium is unavailable: {error.message.splitlines()[0]}")
+    with open_browser() as browser:
         server = make_server("127.0.0.1", 0, app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -90,13 +88,11 @@ def _open_homepage(app: Flask, *, login: bool) -> Iterator[Any]:
             base = f"http://127.0.0.1:{server.server_port}"
             if login:
                 page.goto(f"{base}/login")
-                page.get_by_label("Password").fill("test-password")
-                page.get_by_role("button", name="Login", exact=True).click()
+                submit_login(page)
             page.goto(f"{base}/")
             yield page
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
 
@@ -234,7 +230,8 @@ def _rejections() -> list[tuple[str, str]]:
 def test_owner_no_is_one_click_keeps_the_photo_open_and_undoes(
     quiz_page: tuple[Any, list[int]], width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
+    from playwright.sync_api import expect
+
     page, ids = quiz_page
     page.set_viewport_size({"width": width, "height": 860})
     page.evaluate(f"localStorage.setItem('wmb-theme', '{theme}')")
@@ -245,7 +242,7 @@ def test_owner_no_is_one_click_keeps_the_photo_open_and_undoes(
 
     quiz.get_by_role("button", name="Neither").click()
     status = quiz.locator("[data-quiz-status]")
-    api.expect(status).to_contain_text("The photo stays open in Review.")
+    expect(status).to_contain_text("The photo stays open in Review.")
     assert quiz.locator("[data-quiz-followup]").is_hidden()
     assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
     assert _rejections() == [("owner", "Columba_livia"), ("owner", "Columba_palumbus")]
@@ -267,7 +264,8 @@ def test_owner_no_is_one_click_keeps_the_photo_open_and_undoes(
 def test_guest_answers_go_to_the_owner_without_labels(
     guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
+    from playwright.sync_api import expect
+
     page, ids = guest_quiz_page
     page.set_viewport_size({"width": width, "height": 860})
     page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
@@ -287,7 +285,7 @@ def test_guest_answers_go_to_the_owner_without_labels(
     status = quiz.locator("[data-quiz-status]")
 
     quiz.locator(".review-quiz__option").first.click()
-    api.expect(status).to_have_text(THANKS)
+    expect(status).to_have_text(THANKS)
     # Other answers wait behind a small link, not a forced row.
     assert quiz.locator("[data-quiz-followup]").is_hidden()
     quiz.locator("[data-quiz-more]").click()
@@ -295,10 +293,10 @@ def test_guest_answers_go_to_the_owner_without_labels(
     # The species list needs the login, so visitors pick from what is shown.
     assert quiz.get_by_role("button", name="Choose species…").is_hidden()
     quiz.get_by_role("button", name="No bird").click()
-    api.expect(status).to_have_text(THANKS)
+    expect(status).to_have_text(THANKS)
     # Neither alone is a complete answer: one click, no follow-up.
     quiz.get_by_role("button", name="Neither").click()
-    api.expect(status).to_have_text(THANKS)
+    expect(status).to_have_text(THANKS)
     assert quiz.locator("[data-quiz-followup]").is_hidden()
     assert not page.locator("[data-quiz-series]").evaluate("dialog => dialog.open")
     assert [url.split("/api/")[-1] for url in posts] == [
@@ -319,7 +317,8 @@ def test_guest_answers_go_to_the_owner_without_labels(
 def test_owner_accepts_a_visitor_answer_next_to_its_photo_and_undoes(
     guest_quiz_page: tuple[Any, list[int]], width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
+    from playwright.sync_api import expect
+
     from config import get_config
     from tests.test_review_quiz import _frame
     from utils.path_manager import PathManager
@@ -329,7 +328,7 @@ def test_owner_accepts_a_visitor_answer_next_to_its_photo_and_undoes(
     quiz = page.locator("#reviewQuiz")
     quiz.wait_for(state="visible")
     quiz.locator(".review-quiz__option").first.click()
-    api.expect(quiz.locator("[data-quiz-status]")).to_have_text(THANKS)
+    expect(quiz.locator("[data-quiz-status]")).to_have_text(THANKS)
     with closing_connection() as conn:
         filename = conn.execute(
             """SELECT d.image_filename FROM guest_quiz_answers g
@@ -341,8 +340,7 @@ def test_owner_accepts_a_visitor_answer_next_to_its_photo_and_undoes(
 
     base = page.url.rstrip("/")
     page.goto(f"{base}/login")
-    page.get_by_label("Password").fill("test-password")
-    page.get_by_role("button", name="Login", exact=True).click()
+    submit_login(page)
     page.evaluate(f"localStorage.setItem('wmb-theme', '{theme}')")
     page.goto(f"{base}/admin/review/visitor-answers")
     item = page.locator("[data-visitor-answer]")
@@ -350,23 +348,23 @@ def test_owner_accepts_a_visitor_answer_next_to_its_photo_and_undoes(
     assert page.get_by_role("button", name="Accept all").count() == 0
     accept = item.get_by_role("button", name="Accept")
     # Accept waits for the photo, so nothing is accepted unseen.
-    api.expect(accept).to_be_enabled()
+    expect(accept).to_be_enabled()
     assert item.locator("img").evaluate("img => img.naturalWidth") > 0
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
     accept.click()
-    api.expect(item.locator("[data-visitor-status]")).to_have_text(
+    expect(item.locator("[data-visitor-status]")).to_have_text(
         "Accepted as your answer."
     )
     assert _answered(ids) == 1
     page.locator(".wm-toast", has_text="(visitor answer)").wait_for(state="visible")
     undo = page.locator("[data-undo-last]")
-    api.expect(undo).to_be_visible()
+    expect(undo).to_be_visible()
     undo.click()
     # Undo reloads the list: the reopened photo's visitor answer waits again.
     page.locator(".wm-toast", has_text="Undone:").wait_for(state="visible")
     assert _answered(ids) == 0
-    api.expect(page.locator("[data-visitor-answer]")).to_have_count(1)
-    api.expect(
+    expect(page.locator("[data-visitor-answer]")).to_have_count(1)
+    expect(
         page.locator("[data-visitor-answer]").get_by_role("button", name="Accept")
     ).to_be_enabled()

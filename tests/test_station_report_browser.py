@@ -9,10 +9,13 @@ from PIL import Image
 from werkzeug.serving import make_server
 
 from config import get_config
+from tests.browser_helpers import open_browser, submit_login
 from tests.test_station_observations import seed
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.path_manager import PathManager
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -20,7 +23,6 @@ from utils.path_manager import PathManager
 def test_report_stays_still_during_capture_and_refreshes_explicitly(
     local_db_app: Flask, tmp_path: Path, width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     paths = PathManager(get_config()["OUTPUT_DIR"])
     with closing_connection() as conn:
         for identifier, species in [(42, "Pica_pica"), (43, "Parus_major")]:
@@ -31,8 +33,7 @@ def test_report_stays_still_during_capture_and_refreshes_explicitly(
             ):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 Image.new("RGB", (600, 400), (115, 130, 110)).save(path)
-    with api.sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+    with open_browser() as browser:
         server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -56,8 +57,7 @@ def test_report_stays_still_during_capture_and_refreshes_explicitly(
         page.on("framenavigated", lambda frame: navigations.append(frame.url))
         try:
             page.goto(base + "/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             page.goto(base + "/analytics")
             page.wait_for_selector('[data-report-state="ready"]')
             page.locator("[data-report-time]").wait_for()
@@ -228,7 +228,6 @@ def test_report_stays_still_during_capture_and_refreshes_explicitly(
             assert len([url for url in navigations if "/analytics" in url]) == 1
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
             cache = local_db_app.extensions.get("station_report")

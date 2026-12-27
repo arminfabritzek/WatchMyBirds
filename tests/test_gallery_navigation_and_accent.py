@@ -11,6 +11,8 @@ from tests.test_favorites_page import photo
 from tests.test_nav_feedback_browser import station
 from utils.path_manager import PathManager
 
+pytestmark = pytest.mark.browser
+
 
 @pytest.mark.parametrize(
     ("width", "theme", "accent"),

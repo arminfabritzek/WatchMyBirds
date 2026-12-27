@@ -13,6 +13,8 @@ from tests.test_favorites_only_filter import local_db_app as local_db_app
 from tests.test_favorites_page import photo
 from tests.test_nav_feedback_browser import station
 
+pytestmark = pytest.mark.browser
+
 
 @pytest.fixture
 def album(local_db_app: Flask) -> dict[str, int]:

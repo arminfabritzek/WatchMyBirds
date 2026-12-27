@@ -30,6 +30,8 @@ from tests.test_photo_view_browser import browser as browser
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.live_event_bus import LiveEventBus
 
+pytestmark = pytest.mark.browser
+
 THUMBS = "/uploads/derivatives/thumbs/"
 OPTIMIZED = "/uploads/derivatives/optimized/"
 THUMB_URL = "/uploads/derivatives/thumbs/2026-10-14/20261014_100000_photo0_crop_1.webp"
