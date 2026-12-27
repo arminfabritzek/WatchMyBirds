@@ -5770,6 +5770,17 @@ body {
     max-height: 100%;
 }
 
+/* Until the photo arrives nothing inside the viewer has a height. Keep a
+   stable area for the spinner; 40vh leaves room for header and rail on phones. */
+.wm-modal__body:has(.wm-bird-editor) .wm-image-viewer--loading {
+    min-height: max(180px, min(420px, 40vh));
+}
+
+.wm-image-viewer--loading .wm-bird-editor__layer,
+.wm-image-viewer--failed .wm-bird-editor__layer {
+    visibility: hidden;
+}
+
 /* Modal-image sizing correction.
    A prior version added `display: flex; justify-content: center`
    to .wm-modal__image .wm-image-viewer AND `object-fit: contain` to
@@ -6296,7 +6307,8 @@ body {
     border-radius: var(--radius-md);
 }
 
-.wm-image-viewer--loading {
+.wm-image-viewer--loading,
+.wm-image-viewer--failed {
     width: min(100%, 720px);
     min-height: min(65vh, 420px);
     background:
@@ -6317,8 +6329,25 @@ body {
     animation: spin 0.9s linear infinite;
 }
 
-.wm-image-viewer--loading .wm-image-viewer__img {
+.wm-image-viewer--loading .wm-image-viewer__img,
+.wm-image-viewer--failed .wm-image-viewer__img {
     opacity: 0;
+}
+
+/* All retries failed (image_retry.js): a message instead of an endless spinner. */
+.wm-image-viewer.wm-image-viewer--failed::after {
+    content: "Photo could not be loaded";
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    display: grid;
+    place-items: center;
+    padding: var(--space-md);
+    border: 0;
+    border-radius: 0;
+    animation: none;
+    color: var(--color-text);
 }
 
 .wm-image-viewer__img {

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Large photo no longer stays tiny.** Since 0.5.18, a photo that was still
+  loading when its large view opened could stay about 40 x 20 pixels small,
+  mostly on slow connections. The view now keeps a stable area with a spinner
+  and shows the photo at full size, also after the window changes its size.
+- **Thumbnails no longer wait for other open pages.** Every open page keeps a
+  live connection for the status bar. A few open tabs, or a few pages opened in
+  quick succession, used up all connections, and thumbnails then waited 20
+  seconds or more, or never appeared. Live connections now have their own
+  capacity, end when a page is closed, and pause in background tabs.
+- **Failed photos are tried again.** A photo that fails to load is requested
+  up to three more times. If that fails too, a clear placeholder appears
+  instead of a broken image or an endless spinner.
+
 ## 0.5.19 - 2026-12-23
 
 ### Changed

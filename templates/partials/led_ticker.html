@@ -1056,7 +1056,12 @@
     // ─── SSE wiring ────────────────────────────────────────────────────
     if (typeof window.EventSource === 'function') {
         try {
-            var es = new EventSource('/api/v1/stream/detections/sse');
+            // Each connection holds a server thread and one of the browser's
+            // six connections to this station. Only a visible page keeps it,
+            // so background tabs can never block photos and pages.
+            var LIVE_RETRY_MS = 60 * 1000;
+            var es = null;
+            var liveRetryTimer = null;
             // BigFlock detector: a sliding window of detection timestamps.
             // When the count within the last 5 s reaches 5, we fire the
             // BigFlock animation instead of Excited. BigFlock has its
@@ -1088,7 +1093,7 @@
                 return isNaN(v) ? 0 : v;
             }
 
-            es.addEventListener('detection', function (e) {
+            function onDetection(e) {
                 try {
                     appendDetection(JSON.parse(e.data));
                     // Alert-sign overlay: every detection refreshes the
@@ -1157,13 +1162,13 @@
                         window.wmbMascot.fire('Excited');
                     }
                 } catch (err) {}
-            });
+            }
             // The 'Sad' mascot animation is defined and reachable via
             // wmbMascot.fire('Sad') for DevTools introspection, but no
             // SSE producer for review-deletes exists yet — wiring it up
             // is a follow-up task once detectors/persistence learns to
             // publish a 'detection_deleted' event onto the live bus.
-            es.addEventListener('ptz_move', function (e) {
+            function onPtzMove(e) {
                 try {
                     var data = JSON.parse(e.data);
                     // Drive the signal-LED red/blue dot for the estimated
@@ -1176,13 +1181,31 @@
                     // cleanly when the red-move signal expires.
                     pollPtzStatus();
                 } catch (err) {}
+            }
+            function closeLive() {
+                clearTimeout(liveRetryTimer);
+                if (es) es.close();
+                es = null;
+            }
+            function openLive() {
+                if (es || document.hidden) return;
+                es = new EventSource('/api/v1/stream/detections/sse');
+                es.addEventListener('detection', onDetection);
+                es.addEventListener('ptz_move', onPtzMove);
+                es.onerror = function () {
+                    // The browser reconnects by itself after a network gap,
+                    // but gives up when the server refuses (all live slots
+                    // taken). Heartbeat segments keep the ticker alive.
+                    if (es.readyState !== EventSource.CLOSED) return;
+                    closeLive();
+                    liveRetryTimer = setTimeout(openLive, LIVE_RETRY_MS);
+                };
+            }
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) closeLive();
+                else openLive();
             });
-            es.addEventListener('hello', function () { /* connected */ });
-            es.onerror = function () {
-                // Browser auto-reconnects on its own with EventSource;
-                // no manual retry logic needed. Heartbeat segments keep
-                // the ticker alive during the gap.
-            };
+            openLive();
         } catch (e) { /* SSE unsupported — heartbeat-only */ }
     }
 

@@ -19,7 +19,7 @@ import queue
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 # Detection peaks stack ~a dozen events/s; 64 gives slow clients ~half a
 # minute of slack at typical rates before drops start.
 _SUBSCRIBER_BUFFER = 64
+
+# A closed page must hand its server thread back quickly, not at the next ping.
+_CLOSED_CHECK_SECONDS = 1.0
 
 
 class LiveEventBus:
@@ -82,6 +85,7 @@ class LiveEventBus:
         self,
         q: queue.Queue[dict[str, Any]],
         keepalive_seconds: float = 15.0,
+        is_closed: Callable[[], bool] | None = None,
     ) -> Iterator[dict[str, Any] | None]:
         """Yield events for one subscriber. ``None`` means: emit a keepalive.
 
@@ -89,17 +93,23 @@ class LiveEventBus:
         that go quiet for ~30s can be killed mid-stream. A periodic
         ping keeps the pipe warm without putting visible noise into
         the ticker.
+
+        ``is_closed`` reports that the client is gone; it is checked about
+        once a second and ends the stream.
         """
         deadline = time.monotonic() + keepalive_seconds
-        while True:
-            timeout = max(0.1, deadline - time.monotonic())
-            try:
-                event = q.get(timeout=timeout)
-                yield event
-                deadline = time.monotonic() + keepalive_seconds
-            except queue.Empty:
+        while not (is_closed and is_closed()):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 yield None
                 deadline = time.monotonic() + keepalive_seconds
+                continue
+            try:
+                event = q.get(timeout=min(remaining, _CLOSED_CHECK_SECONDS))
+            except queue.Empty:
+                continue
+            yield event
+            deadline = time.monotonic() + keepalive_seconds
 
 
 _singleton: LiveEventBus | None = None

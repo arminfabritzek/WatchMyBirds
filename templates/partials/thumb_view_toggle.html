@@ -21,7 +21,9 @@ Include this partial wherever a gallery grid appears.
         function applyThumbView(mode) {
             const normalizedMode = mode === 'full' ? 'full' : 'crop';
             document.querySelectorAll('img[data-thumb-src][data-full-src]').forEach(img => {
-                img.src = normalizedMode === 'full' ? img.dataset.fullSrc : img.dataset.thumbSrc;
+                const src = normalizedMode === 'full' ? img.dataset.fullSrc : img.dataset.thumbSrc;
+                // The same URL again would request a failed photo outside the retry limit.
+                if (img.getAttribute('src') !== src) img.src = src;
             });
             document.querySelectorAll('#thumbViewToggle [data-thumb-view-mode]').forEach(btn => {
                 const isActive = btn.dataset.thumbViewMode === normalizedMode;

@@ -24,6 +24,7 @@ from web.blueprints.auth import auth_bp
 from web.security import safe_log_value as _slv
 from web.services import (
     gallery_service,
+    live_connection_service,
     species_board_service,
     ticker_stats_service,
 )
@@ -75,6 +76,7 @@ def create_web_interface(detection_manager, system_monitor=None):
     )
     server.extensions["species_board"] = species_board
     server.extensions["ticker_stats"] = ticker_stats
+    server.extensions["live_connections"] = live_connection_service.LiveConnections()
 
     Compress(server)
     server.config["COMPRESS_MIMETYPES"] = ["text/html", "application/json"]

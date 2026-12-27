@@ -13,6 +13,9 @@
     <!-- Design System (Source of Truth for all styling) -->
     <link rel="stylesheet" href="/assets/design-system.css?v={{ asset_version }}">
 
+    {# Not deferred: a photo can fail before a deferred script would listen. #}
+    <script src="/assets/js/image_retry.js?v={{ asset_version }}"></script>
+
     {# Theme hydration — must run BEFORE the body paints to avoid a
        flash of the wrong palette. Resolves the effective theme once
        and stamps the result on the <html> element as data-theme:

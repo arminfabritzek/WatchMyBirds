@@ -279,6 +279,23 @@ def _create_runtime():
     return app, detection_manager
 
 
+# Threads that stay free for pages, photos and API calls.
+REQUEST_THREADS = 8
+
+
+def server_options() -> dict[str, int]:
+    """Waitress settings: long-lived streams get threads of their own."""
+    from web.blueprints.stream import MAX_VIDEO_FEEDS
+    from web.services.live_connection_service import MAX_LIVE_CONNECTIONS
+
+    return {
+        "threads": REQUEST_THREADS + MAX_LIVE_CONNECTIONS + MAX_VIDEO_FEEDS,
+        # Lets a stream notice that its page was closed. Without it the
+        # thread stays busy until a later write fails, 20 seconds or more.
+        "channel_request_lookahead": 1,
+    }
+
+
 def main():
     app, detection_manager = _create_runtime()
 
@@ -298,15 +315,13 @@ def main():
     port = int(os.environ.get("PORT", 8050))
     logger.info(f"Starting Waitress server on http://{host}:{port}")
     try:
-        # threads=8 because /video_feed holds connections open indefinitely (streaming),
-        # which can exhaust the default 4 threads and block normal page requests.
         # max_request_body_size=10GB to allow large backup uploads (default is 1GB)
         serve(
             app,
             host=host,
             port=port,
-            threads=8,
             max_request_body_size=10 * 1024 * 1024 * 1024,  # 10 GB
+            **server_options(),
         )
     except KeyboardInterrupt:
         logger.info("KeyboardInterrupt received. Shutting down detection manager...")

@@ -14,7 +14,8 @@ config = get_config()
 stream_bp = Blueprint("stream", __name__)
 
 _output_resize_width = config["STREAM_WIDTH_OUTPUT_RESIZE"]
-_video_feed_semaphore = threading.BoundedSemaphore(2)
+MAX_VIDEO_FEEDS = 2
+_video_feed_semaphore = threading.BoundedSemaphore(MAX_VIDEO_FEEDS)
 
 _detection_manager = None
 

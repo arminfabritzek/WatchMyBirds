@@ -158,6 +158,7 @@
         img.src = url;
         img.alt = alt;
         img.loading = 'lazy';
+        img.dataset.noRetry = '';
         img.addEventListener('error', function () { onMissing(img); });
         return img;
     }
