@@ -26,8 +26,6 @@ def test_live_player_survives_visibility_in_fullscreen(
     width: int,
     theme: str,
 ) -> None:
-    from playwright.sync_api import expect
-
     from web.blueprints import index
 
     monkeypatch.setitem(index.config, "STREAM_SOURCE_MODE", "auto")
@@ -45,6 +43,8 @@ def test_live_player_survives_visibility_in_fullscreen(
     thread.start()
     try:
         with open_browser() as browser:
+            from playwright.sync_api import expect
+
             page = browser.new_page(
                 viewport={"width": width, "height": 900}, color_scheme=theme
             )
