@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.20 - 2026-12-28
+
 ### Fixed
 
 - **Large photo no longer stays tiny.** Since 0.5.18, a photo that was still
