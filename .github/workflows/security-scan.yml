@@ -65,7 +65,9 @@ jobs:
 
       - name: Run pip-audit (shipped application)
         # OSV recognizes the PyTorch +cpu versions, which are absent from PyPI.
-        run: pip-audit -r requirements.txt -r requirements-aesthetic.txt --vulnerability-service osv --strict --desc
+        # The ignored Pillow finding is in ImageMath, which this project does not
+        # use. Remove it once a fixed Pillow is released.
+        run: pip-audit -r requirements.txt -r requirements-aesthetic.txt --vulnerability-service osv --strict --desc --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Run pip-audit (optional photo-generation tools)
         continue-on-error: true
