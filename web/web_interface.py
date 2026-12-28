@@ -77,6 +77,9 @@ def create_web_interface(detection_manager, system_monitor=None):
     server.extensions["species_board"] = species_board
     server.extensions["ticker_stats"] = ticker_stats
     server.extensions["live_connections"] = live_connection_service.LiveConnections()
+    server.extensions["video_feeds"] = live_connection_service.LiveConnections(
+        live_connection_service.MAX_VIDEO_FEEDS
+    )
 
     Compress(server)
     server.config["COMPRESS_MIMETYPES"] = ["text/html", "application/json"]

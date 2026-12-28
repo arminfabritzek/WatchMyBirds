@@ -7,7 +7,6 @@ area was then measured from the photo it had just limited (43 x 24 px).
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from threading import Thread
@@ -19,10 +18,13 @@ import pytest
 from flask import Flask
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser
 from tests.test_surface_routes_local_db import _seed_detection
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.path_manager import get_path_manager
+
+pytestmark = pytest.mark.browser
 
 BBOX = (0.40, 0.35, 0.15, 0.25)
 SPECIES_URL = "/species/overview?species_key=Parus_major"
@@ -94,24 +96,10 @@ def base_url(local_db_app: Flask) -> Iterator[str]:
 
 
 @pytest.fixture(params=["chromium", "firefox", "webkit"])
-def browser(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Any]:
+def browser(request: pytest.FixtureRequest) -> Iterator[Any]:
     """Every engine that is installed; WebKit stands for Safari and iPhones."""
-    api = pytest.importorskip("playwright.sync_api")
-    # macOS 27 denies Firefox started from a terminal its usual data folder
-    # (Mozilla bug 2060476). Other engines ignore these variables.
-    data = str(tmp_path_factory.mktemp("firefox"))
-    env = {**os.environ, "MOZ_APP_DATA": data, "MOZ_LOCAL_APP_DATA": data}
-    with api.sync_playwright() as playwright:
-        try:
-            engine = getattr(playwright, request.param).launch(env=env)
-        except api.Error as error:
-            if "Executable doesn't exist" in str(error) or "dependencies" in str(error):
-                pytest.skip(f"{request.param} for Playwright is unavailable")
-            raise
+    with open_browser(request.param) as engine:
         yield engine
-        engine.close()
 
 
 def _open_page(browser: Any, url: str, viewport: str, mode: str) -> Any:

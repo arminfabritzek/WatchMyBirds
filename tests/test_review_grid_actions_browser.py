@@ -11,16 +11,18 @@ from flask import Flask
 from PIL import Image
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser, submit_login
 from tests.test_station_observations import seed
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.path_manager import get_path_manager
 from web.services import station_service
 
+pytestmark = pytest.mark.browser
+
 
 @pytest.fixture(params=["chromium", "firefox"])
 def review_page(local_db_app: Flask, request: pytest.FixtureRequest) -> Iterator[Any]:
-    api = pytest.importorskip("playwright.sync_api")
     paths = get_path_manager()
     with closing_connection() as conn:
         for identifier in (101, 102, 103, 201, 202, 203):
@@ -33,13 +35,7 @@ def review_page(local_db_app: Flask, request: pytest.FixtureRequest) -> Iterator
             original = paths.get_original_path(filename)
             original.parent.mkdir(parents=True, exist_ok=True)
             Image.new("RGB", (640, 420), (100, 130, 110)).save(original)
-    with api.sync_playwright() as playwright:
-        try:
-            browser = getattr(playwright, request.param).launch()
-        except api.Error as error:
-            pytest.skip(
-                f"{request.param} is unavailable: {error.message.splitlines()[0]}"
-            )
+    with open_browser(request.param) as browser:
         server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -48,13 +44,11 @@ def review_page(local_db_app: Flask, request: pytest.FixtureRequest) -> Iterator
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             page.goto(f"http://127.0.0.1:{server.server_port}/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             page.goto(f"http://127.0.0.1:{server.server_port}/admin/review?day=all")
             yield page
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
 

@@ -8,12 +8,15 @@ defect these guard: the editor rail being clipped by the modal's
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import textwrap
 from pathlib import Path
 
 import pytest
+
+from tests.browser_helpers import open_browser
+
+pytestmark = pytest.mark.browser
 
 ROOT = Path(__file__).resolve().parents[1]
 CSS = ROOT / "assets" / "design-system.css"
@@ -25,15 +28,6 @@ VIEWPORT = {"width": 1440, "height": 729}
 
 def _render_and_measure() -> dict:
     """Lay the modal out in headless Chromium and return measured boxes."""
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node.js is unavailable")
-    try:
-        import playwright  # noqa: F401
-    except ImportError:
-        pytest.skip("Playwright is unavailable")
-    from playwright.sync_api import sync_playwright
-
     # Minimal DOM mirroring templates/components/detection_modal.html:
     # content > (header, body > (image-wrap > viewer > img, bird-editor)).
     html = textwrap.dedent(
@@ -98,18 +92,11 @@ def _render_and_measure() -> dict:
         (tmpdir / "design-system.css").write_text(
             CSS.read_text(encoding="utf-8"), encoding="utf-8"
         )
-        with sync_playwright() as p:
-            try:
-                browser = p.chromium.launch()
-            except Exception:  # pragma: no cover - browser not installed
-                pytest.skip("Chromium for Playwright is unavailable")
-            try:
-                page = browser.new_context(viewport=VIEWPORT).new_page()
-                page.goto((tmpdir / "index.html").as_uri(), wait_until="load")
-                page.wait_for_timeout(250)
-                return page.evaluate(measure)
-            finally:
-                browser.close()
+        with open_browser() as browser:
+            page = browser.new_context(viewport=VIEWPORT).new_page()
+            page.goto((tmpdir / "index.html").as_uri(), wait_until="load")
+            page.wait_for_timeout(250)
+            return page.evaluate(measure)
 
 
 @pytest.fixture(scope="module")

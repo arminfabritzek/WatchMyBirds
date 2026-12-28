@@ -102,7 +102,7 @@ In addition to the eight basic fields, these reports contain `schema_version: 2`
 | `model_ready`, `model_error` | Detector initialization succeeded / failed when inference was requested |
 | `inference_ok`, `inference_error` | An inference call succeeded / raised an error |
 | `review_used`, `correction_used`, `export_used` | An authenticated operator successfully used the corresponding page/action |
-| `web_error` | An authenticated request returned a server error |
+| `web_error` | An authenticated request returned a server error; a page that is refused because all live or video places are taken does not count |
 | `uptime_bucket` | Longest observed process uptime that day: <1h, 1–6h, 6–24h, 1–7d, 7–30d, or ≥30d (codes 0–5) |
 | `inference_latency_bucket` | Slowest observed successful inference: <50, 50–100, 100–250, 250–1000, 1000–5000, or ≥5000 ms (codes 0–5) |
 

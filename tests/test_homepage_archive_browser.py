@@ -10,10 +10,13 @@ from PIL import Image
 from werkzeug.serving import make_server
 
 from config import get_config
+from tests.browser_helpers import open_browser
 from tests.test_index_blueprint import _seed_detection
 from tests.test_index_blueprint import local_db_app as local_db_app
 from utils.db.connection import closing_connection
 from utils.path_manager import PathManager
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -25,7 +28,6 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
     width: int,
     theme: str,
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     from core import species_board_snapshot
 
     local_db_app.context_processor(lambda: {"local_development": True})
@@ -67,8 +69,7 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with api.sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+        with open_browser() as browser:
             page = browser.new_page(
                 viewport={"width": width, "height": 900}, color_scheme=theme
             )
@@ -140,7 +141,6 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
             )
             assert not errors
             assert attempts == 2
-            browser.close()
     finally:
         release.set()
         server.shutdown()
@@ -150,7 +150,6 @@ def test_homepage_archive_retry_loading_and_shared_dialog(
 def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
     local_db_app: Flask,
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     from core import species_board_snapshot
 
     today = datetime.now().strftime("%Y%m%d")
@@ -178,8 +177,7 @@ def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with api.sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+        with open_browser() as browser:
             page = browser.new_page(viewport={"width": 1280, "height": 900})
             page.route(
                 "**/api/v1/ptz/auto/status",
@@ -234,7 +232,6 @@ def test_today_refresh_brings_dialogs_for_new_photos_and_favorites_lead_archive(
             new_tile.first.click()
             page.locator(f"#modal-stream-summary-{arrived}.show").wait_for()
             assert not errors
-            browser.close()
     finally:
         server.shutdown()
         thread.join(timeout=5)

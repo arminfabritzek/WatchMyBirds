@@ -164,7 +164,8 @@ must not be used as evidence that legacy route logic has been removed.
   from the app's own `web.services.live_connection_service.LiveConnections`
   and streams from `utils.live_event_bus`. Each visible page holds one
   server thread, so `main.server_options` adds the live and video limits to the
-  threads for ordinary requests.
+  threads for ordinary requests. `/video_feed`, the fallback video, takes its
+  place the same way from the app's `video_feeds`.
 - Gallery data: `web.services.gallery_service.get_detections_for_date` →
   `core.gallery_core.get_detections_for_date` → SQLite queries.
 - Favorites: `web.blueprints.gallery.favorites_route` →

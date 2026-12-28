@@ -11,7 +11,10 @@ from flask import Flask
 from PIL import Image
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser
 from tests.test_index_blueprint import local_db_app as local_db_app
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -23,7 +26,6 @@ def test_live_player_survives_visibility_in_fullscreen(
     width: int,
     theme: str,
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     from web.blueprints import index
 
     monkeypatch.setitem(index.config, "STREAM_SOURCE_MODE", "auto")
@@ -40,8 +42,9 @@ def test_live_player_survives_visibility_in_fullscreen(
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with api.sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
+        with open_browser() as browser:
+            from playwright.sync_api import expect
+
             page = browser.new_page(
                 viewport={"width": width, "height": 900}, color_scheme=theme
             )
@@ -119,10 +122,8 @@ def test_live_player_survives_visibility_in_fullscreen(
             )
             frame = page.frame_locator("#go2rtc-frame")
             frame.get_by_role("button", name="Fullscreen").wait_for()
-            api.expect(page.locator("#stream-loading-static")).to_have_css(
-                "opacity", "0"
-            )
-            api.expect(page.locator("#ptzDpadHome")).to_be_enabled()
+            expect(page.locator("#stream-loading-static")).to_have_css("opacity", "0")
+            expect(page.locator("#ptzDpadHome")).to_be_enabled()
             page.locator(".stream-embed").hover()
             page.locator("#ptzDpadHome").click()
             assert preset_requests == [{"preset_token": "Preset022"}]
@@ -155,21 +156,20 @@ def test_live_player_survives_visibility_in_fullscreen(
             track = toggle.locator(".status-bar__auto-cam-switch")
             off = "rgb(105, 117, 123)" if theme == "dark" else "rgb(144, 154, 154)"
             on = "rgb(111, 230, 186)" if theme == "dark" else "rgb(0, 102, 80)"
-            api.expect(track).to_have_css("background-color", off)
+            expect(track).to_have_css("background-color", off)
             before_tracking = len(status_requests)
             toggle.click()
-            api.expect(page.locator("#trackingOverlay")).to_be_visible()
+            expect(page.locator("#trackingOverlay")).to_be_visible()
             page.wait_for_timeout(650)
             assert len(status_requests) > before_tracking + 1
-            api.expect(track).to_have_css("background-color", on)
+            expect(track).to_have_css("background-color", on)
             toggle.click()
-            api.expect(page.locator("#trackingOverlay")).to_be_hidden()
+            expect(page.locator("#trackingOverlay")).to_be_hidden()
             after_disabled = len(status_requests)
             page.wait_for_timeout(650)
             assert len(status_requests) == after_disabled
-            api.expect(track).to_have_css("background-color", off)
+            expect(track).to_have_css("background-color", off)
             assert not errors
-            browser.close()
     finally:
         server.shutdown()
         thread.join(timeout=5)

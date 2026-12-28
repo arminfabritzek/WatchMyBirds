@@ -285,8 +285,10 @@ REQUEST_THREADS = 8
 
 def server_options() -> dict[str, int]:
     """Waitress settings: long-lived streams get threads of their own."""
-    from web.blueprints.stream import MAX_VIDEO_FEEDS
-    from web.services.live_connection_service import MAX_LIVE_CONNECTIONS
+    from web.services.live_connection_service import (
+        MAX_LIVE_CONNECTIONS,
+        MAX_VIDEO_FEEDS,
+    )
 
     return {
         "threads": REQUEST_THREADS + MAX_LIVE_CONNECTIONS + MAX_VIDEO_FEEDS,

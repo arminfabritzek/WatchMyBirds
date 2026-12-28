@@ -129,6 +129,8 @@
         const loaded = new Promise(function (resolve) {
             preview.onload = function () { resolve(true); };
             preview.onerror = function () { resolve(false); };
+            // WebKit sends no request when a failed image gets the same URL again.
+            preview.removeAttribute('src');
             preview.src = safeFullSrc;
         });
         try {

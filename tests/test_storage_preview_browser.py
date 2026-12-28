@@ -14,10 +14,13 @@ from core import retention_core
 from core.human_label_core import HumanAnswer, LabelProvenance, record_human_answer
 from core.storage_forecast import forecast_capacity
 from core.training_export import create_export
+from tests.browser_helpers import open_browser, submit_login
 from tests.retention_helpers import seed_image
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.path_manager import PathManager
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -29,7 +32,6 @@ def test_storage_preview_measurement_and_status_notices(
     theme: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
     paths = PathManager(get_config()["OUTPUT_DIR"])
     with closing_connection():
@@ -101,8 +103,7 @@ def test_storage_preview_measurement_and_status_notices(
     server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    with sync_playwright() as api:
-        browser = api.chromium.launch()
+    with open_browser() as browser:
         page = browser.new_page(
             viewport={"width": width, "height": 900}, color_scheme=theme
         )
@@ -117,8 +118,7 @@ def test_storage_preview_measurement_and_status_notices(
             base = f"http://127.0.0.1:{server.server_port}"
             page.goto(base + "/storage")
             assert "/login" in page.url
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             page.goto(base + "/storage")
             assert page.locator("html").get_attribute("data-theme") == theme
             saving_notice = page.locator("#photo-saving-notice")
@@ -331,7 +331,6 @@ def test_storage_preview_measurement_and_status_notices(
         finally:
             preview_release.set()
             local_db_app.extensions["retention_preview"].wait(timeout=5)
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
             cache = local_db_app.extensions.get("station_report")

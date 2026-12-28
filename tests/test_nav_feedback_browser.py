@@ -15,9 +15,12 @@ import pytest
 from flask import Flask
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser
 from tests.test_gallery_blueprint import _seed_detection
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
+
+pytestmark = pytest.mark.browser
 
 PENDING = "document.documentElement.classList.contains('nav-pending')"
 
@@ -62,7 +65,6 @@ repeats => {
 def station(
     app: Flask, *, width: int, touch: bool, theme: str
 ) -> Iterator[tuple[Any, str, Counter[str], dict[str, float]]]:
-    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
     with closing_connection() as conn:
         _seed_detection(
             conn,
@@ -82,8 +84,7 @@ def station(
 
     server = make_server("127.0.0.1", 0, slow, threaded=True)
     Thread(target=server.serve_forever, daemon=True).start()
-    with sync_playwright() as api:
-        browser = api.chromium.launch()
+    with open_browser() as browser:
         context = browser.new_context(
             viewport={"width": width, "height": 900},
             color_scheme=theme,
@@ -105,7 +106,6 @@ def station(
             yield page, f"http://127.0.0.1:{server.server_port}", requests, delay
             assert errors == [], errors
         finally:
-            browser.close()
             server.shutdown()
 
 

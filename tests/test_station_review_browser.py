@@ -11,10 +11,13 @@ from core.human_label_core import (
     HumanAnswer,
     record_human_answer,
 )
+from tests.browser_helpers import open_browser, submit_login
 from tests.test_station_observations import provenance, seed
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
 from utils.db.detections import fetch_observation_page, fetch_species_covers
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -22,15 +25,10 @@ from utils.db.detections import fetch_observation_page, fetch_species_covers
 def test_review_answers_complete_and_can_be_corrected(
     local_db_app: Flask, tmp_path: Path, width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     with closing_connection() as conn:
         seed(conn, identifier=42, species="Pica_pica", state="uncertain")
         seed(conn, identifier=43, species="bird", state="uncertain")
-    with api.sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Exception:
-            pytest.skip("Chromium for Playwright is unavailable")
+    with open_browser() as browser:
         server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -43,8 +41,7 @@ def test_review_answers_complete_and_can_be_corrected(
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             page.goto(base + "/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
 
             def open_object(identifier: int, answered: bool = False) -> object:
                 response = page.goto(base + f"/admin/review?answered={int(answered)}")
@@ -195,7 +192,6 @@ def test_review_answers_complete_and_can_be_corrected(
                 assert fetch_observation_page(conn, answered=False)[1] == 0
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
 
@@ -211,7 +207,6 @@ def test_done_tabs_include_manual_birds_and_image_statements_without_photos(
     from core.manual_object_core import ManualObjectDraft, create_manual_object
     from tests.test_station_observations import answer
 
-    api = pytest.importorskip("playwright.sync_api")
     with closing_connection() as conn:
         absent = seed(conn, identifier=1, state="uncertain")
         answer(conn, 1, absent, species="Pica_pica")
@@ -255,8 +250,7 @@ def test_done_tabs_include_manual_birds_and_image_statements_without_photos(
                 conn, HumanAnswer(filename, identifier, **options), provenance()
             )
         conn.execute("UPDATE images SET original_present=0")
-    with api.sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+    with open_browser() as browser:
         server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -269,8 +263,7 @@ def test_done_tabs_include_manual_birds_and_image_statements_without_photos(
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             page.goto(base + "/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             page.goto(base + "/admin/review?day=all")
             tabs = page.get_by_role("navigation", name="Review tabs")
             assert (
@@ -356,6 +349,5 @@ def test_done_tabs_include_manual_birds_and_image_statements_without_photos(
             )
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)

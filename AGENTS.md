@@ -116,6 +116,7 @@ for shared transformations. Legacy deviations are not permission to add more.
 | Targeted tests | `python -m pytest <files>` |
 | Hard architecture checks | `python -m pytest tests/test_import_boundaries.py -m arch_hard` |
 | CI-equivalent lint/test selection | `python -m ruff check .` then `python -m pytest -q -m "not host_env"` |
+| Browser tests as in CI (Playwright with all three browsers) | `WMB_REQUIRE_BROWSERS=1 python -m pytest -q -m browser` |
 
 Use targeted checks during iteration. Broaden for cross-cutting changes or PR
 preparation; `host_env` tests need a suitable host. Do not mass-format unrelated

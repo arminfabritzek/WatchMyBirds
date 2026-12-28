@@ -8,9 +8,12 @@ from flask import Flask
 from PIL import Image
 from werkzeug.serving import make_server
 
+from tests.browser_helpers import open_browser, submit_login
 from tests.test_station_observations import seed
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.db import closing_connection
+
+pytestmark = pytest.mark.browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -18,7 +21,6 @@ from utils.db import closing_connection
 def test_blurry_admitted_bird_in_history_surfaces(
     local_db_app: Flask, tmp_path: Path, width: int, theme: str
 ) -> None:
-    api = pytest.importorskip("playwright.sync_api")
     from core import species_board_snapshot
     from core.gallery_core import invalidate_cache
 
@@ -38,11 +40,7 @@ def test_blurry_admitted_bird_in_history_surfaces(
             Image.new("RGB", (600, 400), (115, 130, 110)).save(path)
         seed(conn, identifier=43, species="Picus_viridis", state="uncertain")
     species_board_snapshot.refresh()
-    with api.sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Exception as error:
-            pytest.skip(f"Chromium for Playwright is unavailable: {error}")
+    with open_browser() as browser:
         server = make_server("127.0.0.1", 0, local_db_app, threaded=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -55,8 +53,7 @@ def test_blurry_admitted_bird_in_history_surfaces(
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             page.goto(base + "/login")
-            page.get_by_label("Password").fill("test-password")
-            page.get_by_role("button", name="Login", exact=True).click()
+            submit_login(page)
             for name, route in (
                 ("home", "/"),
                 ("gallery", "/gallery/2026-10-13"),
@@ -80,7 +77,6 @@ def test_blurry_admitted_bird_in_history_surfaces(
                 )
             assert errors == []
         finally:
-            browser.close()
             server.shutdown()
             thread.join(timeout=5)
             worker = local_db_app.extensions.get("station_report")

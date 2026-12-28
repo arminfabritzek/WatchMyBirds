@@ -668,8 +668,8 @@ class (for example `wm-modal wm-modal--form`, `wm-tile wm-tile--review`).
   `btn btn-outline-*`, `btn-light`, or similar legacy-only patterns.
 - Detection modal composition should continue to flow through
   `templates/components/detection_modal.html`, which already composes
-  `modal_image_viewer.html`, `modal_detection_info.html`, and
-  `modal_action_bar.html`.
+  `modal_image_viewer.html`, `bird_editor_toolbar.html`,
+  `modal_action_bar.html`, and the status text of `modal_detection_info.html`.
 - Review uses the shared event-card grid and detection modal (§6).
 - Trash should follow the same `workbench shell` logic:
   summary bar above, left-side ops rail for batch/range/import controls, and
@@ -711,13 +711,13 @@ detection-bearing tiles, filmstrips, and modal/detail surfaces.
   suggestion and the current selection should use distinct visual markers
   instead of relying on helper copy alone.
 - Viewer/navigation controls such as view mode, close, next/previous, and download
-  are not canonical detection actions. Previous, Next, More, and Close form the
-  compact header navigation. The frequent `Focus | Full` choice sits directly
-  on the image; lower-frequency viewer utilities live in More. They must not
+  are not canonical detection actions. Previous, Next, and Close form the
+  compact header navigation. The frequent `Full | Focus` choice starts the editor
+  rail; lower-frequency viewer utilities live in its More menu. They must not
   replace or duplicate the detection-action frame.
 - In detail modals, object actions such as `Favorite`, `Change Species`, and
   `Adjust Bounding Box`
-  belong to the image hover toolbox. The compact modal header stays a
+  belong to the editor rail below the photo. The compact modal header stays a
   viewer/navigation surface and never duplicates object actions.
 
 ## Detection Presentation Anti-Drift Rules
@@ -776,12 +776,10 @@ To prevent future drift between surfaces:
 ### 1.1 Standard Modal (wm-modal) — two-stockwork layout
 
 The detail modal is **header + body**. A compact navigation group lives in the
-header (right slot); there is no separate footer row. Single-detection
-frames render only the image in the body. Multi-detection frames add a
-slim sibling-selector strip below the image — clicking a strip chip
-*or* clicking a companion bbox on the canvas switches the active
-detection, which retargets the header viewer state and every active
-detection action in the image toolbox.
+header (right slot); there is no separate footer row. The body holds the image
+and, directly below it, the `wm-bird-editor` rail. On multi-detection frames the
+rail's bird select *or* a click on a companion box switches the active detection,
+which retargets the viewer state and every detection action in the rail.
 
 ```html
 <div class="modal fade gallery-modal wm-modal"
@@ -804,19 +802,16 @@ detection action in the image toolbox.
           </span>
         </div>
         <div class="wm-modal__header-actions">
-          <!-- modal_action_bar.html with in_header=true, show_maximize=true, show_close=true -->
-          <!-- Prev · Next | More (Boxes / Full screen / Download / Day) · Close -->
+          <!-- modal_action_bar.html with in_header=true, show_more=false, show_maximize=false -->
+          <!-- Prev · Next | Close -->
         </div>
       </div>
 
       <div class="wm-modal__body">
         <div class="wm-modal__image wm-toolbox-host">
-          <!-- render_image_viewer(show_view_mode=true) + tile_toolbox (surface='detail_modal') -->
+          <!-- render_image_viewer(defer_src=true, show_view_mode=false) -->
         </div>
-        {# Multi-bird frames only: #}
-        <div class="wm-modal__sibling-strip">
-          <!-- render_detection_info — slim chips, no per-card buttons -->
-        </div>
+        <!-- render_bird_editor_toolbar: Full | Focus, bird select, box actions, More -->
       </div>
 
     </div>
@@ -824,11 +819,17 @@ detection action in the image toolbox.
 </div>
 ```
 
-**Sizing.** `.wm-modal__dialog` is `max-width: min(1600px, 100vw - 4rem)`.
-The image inside `.wm-modal__image .wm-image-viewer__img` is capped at
-`max-height: calc(100vh - var(--wm-modal-chrome))` with
-`object-fit: contain`, where `--wm-modal-chrome` defaults to `10rem`
-(header + padding budget) and shrinks to `4rem` in maximized mode.
+**Sizing.** `.wm-modal__dialog` is `max-width: min(1600px, 100vw - 4rem)`; below
+768px it fills the screen. With an editor rail, `.wm-modal__body` is a flex
+column: the rail takes its own height first and the photo gets the rest. CSS sets
+`max-height: 100%`, and `limitPhotoHeight()` in `bird_editor.js` sets the measured
+height of `.wm-modal__image` in pixels once the photo has loaded. The `<img>`
+always has the size of the visible photo. Never use `object-fit` on it or make
+`.wm-image-viewer` itself a flex container: the box layers would no longer match
+the photo.
+Without a rail the limit is `calc(100vh - var(--wm-modal-chrome))`, where
+`--wm-modal-chrome` is `13rem`, `15rem` in windows up to 700px high (the photo
+then keeps at least 180px), and `8.5rem` in maximized mode.
 
 **Action hierarchy is binding.** Previous, Next, and Close are the only
 always-visible header controls. The shared `wm-bird-editor` rail immediately
@@ -837,14 +838,13 @@ creation, and the one More menu. Boxes, Maximize, Download, Day, Favorite, and
 eligible destructive actions live in that menu. No surface adds a parallel
 image toolbox, header More menu, `.wm-modal__action` footer, or utility row.
 
-**Active-detection contract (multi-bird).** Clicking either a
-companion bbox on the canvas or a `.sibling-card` chip dispatches
-`wmb:active-detection-change` on the modal root. The handler
-(`gallery_utils.js`) updates `.wm-image-viewer[data-bbox-*]`, the
-header `.bbox-toggle[data-detection-id]` + `data-current-bbox`, all active
-image-toolbox actions carrying `[data-detection-id]`, redraws the
-canvas, and re-applies smart-zoom if active. Surfaces consuming
-`detection_modal.html` get this for free.
+**Active-detection contract (multi-bird).** The rail's bird select, or a bird's
+box in the editor layer, switches the bird through `selectObject()` in
+`bird_editor.js`, which updates the rail and re-applies Focus when it is on.
+Surfaces consuming `detection_modal.html` get this for free. The older
+`wmb:active-detection-change` event (`gallery_utils.js`) came from clicks on the
+canvas overlay and on chips. The overlay takes no clicks and the chips are gone,
+so do not build on it.
 
 ---
 
@@ -854,8 +854,10 @@ canvas, and re-applies smart-zoom if active. Surfaces consuming
 
 **Layout modifiers:**
 - `wm-modal--maximized` — toggled by `toggleModalMaximize()` from the
-  `⛶` button in the header action group. Dialog fills the viewport
-  edge-to-edge; subtitle and sibling-strip hide. State is per-modal-
+  `⛶` item in the rail's More menu. The subtitle hides and the padding shrinks,
+  so the photo gets more room. The dialog itself fills the screen only below
+  768px; above, the `components` layer in `design-v2.css` keeps its normal
+  size over the maximize rules. State is per-modal-
   open (reset on `hidden.bs.modal`); not persisted across opens.
 
 **Retired classes (2026-05-23):**
@@ -865,9 +867,10 @@ canvas, and re-applies smart-zoom if active. Surfaces consuming
   any external override; physical removal in a follow-up.
 - `wm-modal__info` (as a default body element) — the rich info block
   below the image. Single-detection content moved into
-  `.wm-modal__title-sub`; multi-detection content reduced to the
-  `.wm-modal__sibling-strip` chip variant. The CSS rule remains;
+  `.wm-modal__title-sub`. The CSS rule remains;
   it is no longer rendered by `detection_modal.html`.
+- `wm-modal__sibling-strip` — the chip strip for multi-detection frames,
+  replaced by the bird select in the editor rail. Only its CSS remains.
 
 **New classes (2026-05-23):**
 - `wm-modal__header-actions` — flex slot on the right side of
@@ -876,15 +879,13 @@ canvas, and re-applies smart-zoom if active. Surfaces consuming
 - `wm-modal__title-conf` — span around the `87% / 70%` OD/CLS
   confidence pair in the subtitle. Uses `font-variant-numeric:
   tabular-nums` for stable column alignment.
-- `wm-modal__sibling-strip` — slim horizontally-scrolling strip
-  below the image on multi-detection frames. Hosts `.sibling-card`
-  chips without per-card action buttons.
 - `wm-modal--maximized` — full-viewport modifier (see above).
 - `modal-action-bar--in-header` — compact navigation variant with Previous,
-  Next, More, and Close. Its More menu owns viewer utilities and destinations;
-  it never duplicates detection mutations from the image toolbox.
-- `wm-view-mode-toggle--viewer` — direct `Focus | Full` segmented choice,
-  centred near the bottom edge of detection-backed detail images.
+  Next, and Close. Its own More menu is off in the detail modal, where the
+  rail's More menu owns viewer utilities and destinations.
+- `wm-view-mode-toggle--editor` — direct `Full | Focus` segmented choice at
+  the start of the editor rail. `wm-view-mode-toggle--viewer` is the variant on
+  the photo itself for a viewer without a rail (`show_view_mode=true`).
 - `wm-view-mode-toggle--gallery` — direct `Crop | Full` segmented choice for
   gallery-grid thumbnails.
 
@@ -1045,13 +1046,14 @@ canvas, and re-applies smart-zoom if active. Surfaces consuming
   </div>
 
   <div class="modal-action-bar__group">
-    <!-- More menu · Close -->
+    <!-- More menu (show_more=true) · Close -->
   </div>
 </div>
 ```
 
-The detail-modal header deliberately exposes only four controls. The More menu
-uses the same keyboard behavior as the shared toolbox overflow: Enter/Space
+The detail-modal header deliberately exposes only Previous, Next, and Close; it
+sets `show_more=false`. The More menu, here or in the editor rail, uses the same
+keyboard behavior as the shared toolbox overflow: Enter/Space
 opens it, Escape closes it, and Arrow Up/Down moves through menu items.
 
 ---
@@ -1073,6 +1075,7 @@ including lazy Review groups. Never advance on a swipe while zoomed or editing.
 
   <canvas class="wm-image-viewer__overlay bbox-overlay"></canvas>
 
+  <!-- Only without an editor rail (show_view_mode=true): -->
   <div class="wm-view-mode-toggle wm-view-mode-toggle--viewer smart-zoom-toggle"
        role="group" aria-label="Image view">
     <button data-view-mode="zoom" aria-pressed="true">Focus</button>
@@ -1081,16 +1084,18 @@ including lazy Review groups. Never advance on a swipe while zoomed or editing.
 </div>
 ```
 
-The segmented view control is rendered only when a valid bbox exists. Its
+The segmented view control is shown only when a valid bbox exists. Its
 saved preference follows the viewer scope, and `Focus` is re-applied to the
-active box after `wmb:active-detection-change`.
+active box when another bird is chosen.
 
 **Loading and failure.** While its photo loads, the viewer keeps a stable area
 with a spinner. A height limit may only come from a loaded photo and is measured
 without the previous limit, never from the photo it just limited.
 `assets/js/image_retry.js` covers photos under `/uploads/derivatives/` and
 `/uploads/originals/` and Review thumbnails: up to three more requests after 2, 5
-and 15 seconds, then a placeholder tile or a message in the viewer. Do not add
+and 15 seconds, then a placeholder tile or a message in the viewer. The tile
+uses the theme's colours, and "photo could not be loaded" follows the bird's name
+in its `alt` and in the `aria-label` of a link or button around it. Do not add
 per-image `onerror` handlers; an image that needs its own fallback opts out with
 `data-no-retry`.
 

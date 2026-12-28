@@ -8,17 +8,12 @@ from __future__ import annotations
 
 import http.client
 import time
-from collections.abc import Iterator
-from contextlib import suppress
 from pathlib import Path
-from threading import Thread
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
 
-import main
+from tests.test_live_connection_service import waitress_port as waitress_port
 from tests.test_photo_view_browser import (
     SPECIES_URL,
     VIEWPORTS,
@@ -30,34 +25,12 @@ from tests.test_photo_view_browser import browser as browser
 from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from utils.live_event_bus import LiveEventBus
 
+pytestmark = pytest.mark.browser
+
 THUMBS = "/uploads/derivatives/thumbs/"
 OPTIMIZED = "/uploads/derivatives/optimized/"
 THUMB_URL = "/uploads/derivatives/thumbs/2026-10-14/20261014_100000_photo0_crop_1.webp"
 LIVE_URL = "/api/v1/stream/detections/sse"
-
-
-@pytest.fixture
-def waitress_port(local_db_app: Flask) -> Iterator[int]:
-    """The app on Waitress with exactly the options main() passes."""
-    from waitress.server import create_server
-
-    runtime = (local_db_app, MagicMock())
-    with (
-        patch.object(main, "_create_runtime", return_value=runtime),
-        patch("waitress.serve") as serve,
-        patch("signal.signal"),
-    ):
-        main.main()
-    options = {**serve.call_args.kwargs, "host": "127.0.0.1", "port": 0}
-    server = create_server(local_db_app, **options)
-
-    def run() -> None:
-        with suppress(OSError):  # the closed socket ends the loop
-            server.run()
-
-    Thread(target=run, daemon=True).start()
-    yield server.effective_port
-    server.close()
 
 
 def _get(port: int, url: str, timeout: float = 3) -> tuple[int, float]:

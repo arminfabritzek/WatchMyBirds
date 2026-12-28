@@ -1,4 +1,4 @@
-"""Limits how many pages may hold a live connection at the same time."""
+"""Limits how many pages may hold a live connection or video at the same time."""
 
 from __future__ import annotations
 
@@ -12,9 +12,13 @@ from threading import BoundedSemaphore
 # normally, only without live updates, and asks again every minute.
 MAX_LIVE_CONNECTIONS = 8
 
+# The fallback video re-encodes every picture for each viewer, which costs far
+# more than a live connection.
+MAX_VIDEO_FEEDS = 2
+
 
 class LiveConnections:
-    """Places for live connections. Each app owns one instance."""
+    """Places for one kind of stream. Each app owns one instance per kind."""
 
     def __init__(self, limit: int = MAX_LIVE_CONNECTIONS) -> None:
         self._places = BoundedSemaphore(limit)

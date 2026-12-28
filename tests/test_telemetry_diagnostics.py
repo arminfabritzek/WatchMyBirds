@@ -10,6 +10,7 @@ import pytest
 from flask import Flask
 
 from core import telemetry_metrics as tm
+from tests.test_surface_routes_local_db import local_db_app as local_db_app
 from web.services import telemetry_service as ts
 
 
@@ -156,6 +157,28 @@ def test_web_metrics_require_successful_authenticated_actions(cfg: dict) -> None
         "export_used": 1,
         "web_error": 1,
     }
+
+
+@pytest.mark.parametrize("url", ["/api/v1/stream/detections/sse", "/video_feed"])
+def test_intended_refusal_is_no_web_error(
+    local_db_app: Flask, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    recorded: list[str] = []
+    monkeypatch.setattr(ts.metrics, "record", recorded.append)
+    for places in ("live_connections", "video_feeds"):
+        while local_db_app.extensions[places].try_open():
+            pass
+    client = local_db_app.test_client()
+    with client.session_transaction() as session:
+        session["authenticated"] = True
+    assert client.get(url).status_code == 503
+    assert recorded == []
+
+    # The same page failing for real, and any other 503, still count.
+    endpoint = local_db_app.url_map.bind("").match(url)[0]
+    ts.record_web_response(endpoint, "GET", 500, True)
+    ts.record_web_response("other.route", "GET", 503, True)
+    assert recorded == ["web_error", "web_error"]
 
 
 def test_source_version_falls_back_to_git_without_sending_paths(
