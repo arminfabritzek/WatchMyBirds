@@ -19,15 +19,93 @@ paths into the next:
 
 Individual test modules may still reset these themselves; doing so is
 harmless and stays compatible with the autouse fixture here.
+
+The camera-map tests (``test_ptz_map*.py``) look at exact pictures: see
+``pytest_runtest_setup`` below.
 """
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import os
+import sys
+import tempfile
+from typing import Any
+
 import pytest
 
 import config as config_module
+from core import ptz_stop_keeper
 from utils import path_manager
 from utils.db import connection as db_connection
+
+MAP_TESTS = "test_ptz_map"
+# The package reads this once, at its first import, and would write its session
+# logs next to its own files.
+_MAP_HOME = tempfile.TemporaryDirectory(prefix="wmb-map-tests-")
+
+
+def _exact_vision() -> Any:
+    """The stand-in for picture matching that ``image-guided-ptz`` brings along,
+    or None: no package, or one that is too old to have it."""
+    if importlib.util.find_spec("image_guided_ptz") is None:
+        return None
+    os.environ.setdefault("IMAGE_GUIDED_PTZ_HOME", _MAP_HOME.name)
+    try:
+        return importlib.import_module("image_guided_ptz.testing")
+    except ModuleNotFoundError as exc:
+        if exc.name != "image_guided_ptz.testing":
+            raise
+        return None
+
+
+def pytest_configure() -> None:
+    if os.environ.get("PTZ_MAP_REQUIRED") == "1" and _exact_vision() is None:
+        raise pytest.UsageError(
+            "PTZ_MAP_REQUIRED=1, but image-guided-ptz with its module `testing` is "
+            "not installed: the camera-map tests would be skipped or run otherwise"
+        )
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Exact pictures for the camera-map tests, real matching where a test asks for it.
+
+    Real matching gives slightly other numbers on every processor. What these tests
+    ask is how the map, the drives and the patrol behave, so the simulator says where
+    it looks (``PTZ_TEST_SEED`` chooses its chance). ``real_pictures`` marks the tests
+    that are about pictures. This is a hook and not a fixture, because the shared
+    maps of a file are built before any fixture of a single test.
+    """
+    is_map_test = item.path.name.startswith(MAP_TESTS)
+    if not is_map_test and "image_guided_ptz.testing" not in sys.modules:
+        return
+    testing = _exact_vision()
+    if testing is None:
+        return
+    wanted = is_map_test and item.get_closest_marker("real_pictures") is None
+    if wanted and not testing.is_installed():
+        testing.install()
+    elif not wanted and testing.is_installed():
+        testing.uninstall()
+    testing.restart()
+
+
+_ASKED_SEED = os.environ.get("PTZ_TEST_SEED")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_call(item: pytest.Item) -> None:
+    """A series over many seeds proves nothing if something on the way to the test
+    takes the seed away: every run is then the same one, and green."""
+    if item.path.name.startswith(MAP_TESTS):
+        # Set by whoever starts a series, in case it is lost before this file is read.
+        asked = os.environ.get("PTZ_TEST_SEED_ASKED", _ASKED_SEED)
+        seen = os.environ.get("PTZ_TEST_SEED")
+        assert seen == asked, (
+            f"asked for seed {asked}, but the test would run with {seen}"
+        )
 
 
 def reset_config_in_place() -> None:
@@ -74,6 +152,9 @@ def _isolate_process_globals():
     db_connection._schema_initialized_paths.clear()
 
     yield
+
+    # A test's lost Stop must not be repeated into the next test.
+    ptz_stop_keeper.reset_for_tests()
 
     path_manager._instance = None
     db_connection._schema_initialized_paths.clear()

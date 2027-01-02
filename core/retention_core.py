@@ -22,6 +22,7 @@ from core.deletion_plan import (
     deletion_preview,
     plan_deletions,
 )
+from core.visit_clips import remove_unlinked_clips
 from utils.db.connection import human_answers_migrated
 from utils.db.storage import image_batches
 from utils.path_manager import PathManager
@@ -463,6 +464,8 @@ def execute_plan(
             progress_callback(dict(result))
         if result["stopped"] or result["disabled"]:
             break
+    if result["deleted_rows"]:
+        remove_unlinked_clips(conn, paths)
     return result
 
 

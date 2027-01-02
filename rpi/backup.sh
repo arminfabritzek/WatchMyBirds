@@ -294,7 +294,7 @@ ESTIMATED_NEW_BYTES=0
 if [[ -d "${OUTPUT_DIR}" ]]; then
     if ! ESTIMATE_STATS="$(rsync -a --dry-run --stats \
         --exclude='images.db' --exclude='images.db-wal' --exclude='images.db-shm' \
-        --exclude='/huggingface/' --exclude='backup/' --exclude='restore_tmp/' --exclude='backup_before_restore/' \
+        --exclude='/huggingface/' --exclude='/clips/' --exclude='backup/' --exclude='restore_tmp/' --exclude='backup_before_restore/' \
         --exclude='.restart_required' \
         ${ESTIMATE_LINKDEST[@]+"${ESTIMATE_LINKDEST[@]}"} \
         "${OUTPUT_DIR}/" "${SNAPSHOT_DIR}/data/output/" 2>&1)"; then
@@ -346,10 +346,12 @@ mkdir -p "${SNAPSHOT_DIR}/data/output"
 #   - images.db / -wal / -shm: captured via sqlite .backup (consistent)
 #   - backup/: live app's transient backup staging dir
 #   - restore_tmp/: live app's restore staging
+#   - clips/: short-lived videos; old snapshots would keep deleted ones
 #   - .restart_required: marker file, not data
 if ! copy_files -a --delete \
         --exclude='images.db' --exclude='images.db-wal' --exclude='images.db-shm' \
         --exclude='/huggingface/' \
+        --exclude='/clips/' \
         --exclude='backup/' \
         --exclude='restore_tmp/' \
         --exclude='backup_before_restore/' \
@@ -395,7 +397,7 @@ set_stage checking_images
 # the fixed database snapshot. A deletion race fails verification safely.
 if ! copy_files -a \
         --exclude='images.db' --exclude='images.db-wal' --exclude='images.db-shm' \
-        --exclude='/huggingface/' --exclude='backup/' --exclude='restore_tmp/' --exclude='backup_before_restore/' \
+        --exclude='/huggingface/' --exclude='/clips/' --exclude='backup/' --exclude='restore_tmp/' --exclude='backup_before_restore/' \
         --exclude='.restart_required' \
         "${OUTPUT_DIR}/" "${SNAPSHOT_DIR}/data/output/"; then
     die 14 "Final output copy failed"

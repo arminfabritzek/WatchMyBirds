@@ -160,6 +160,16 @@ def _get_value(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+def camera_refused(exc: BaseException) -> bool:
+    """The camera answered and said no, in contrast to a lost connection."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, Fault):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
 class PtzClient:
     """Small ONVIF camera-control adapter for one camera/profile."""
 

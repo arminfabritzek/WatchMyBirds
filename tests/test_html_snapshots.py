@@ -184,12 +184,14 @@ class TestTemplateStructure:
             )
 
     def test_stream_has_no_retired_grid_wizard(self):
-        content = self.get_template_content("stream.html")
+        content = self.get_template_content("partials/live_picture.html")
         assert "ptzGridWizard" not in content
         assert "ptz_grid_setup" not in content
 
     def test_stream_has_no_retired_preset_overlay_controls(self):
-        stream_content = self.get_template_content("stream.html")
+        stream_content = self.get_template_content(
+            "stream.html"
+        ) + self.get_template_content("partials/live_picture.html")
         appbar_content = self.get_template_content("partials/appbar.html")
         for retired_id in (
             "appbarBoxesToggle",
@@ -235,7 +237,9 @@ class TestTemplateStructure:
 
     def test_stream_structure_snapshot(self):
         """Verify stream.html structure via snapshot."""
-        content = self.get_template_content("stream.html")
+        content = self.get_template_content("stream.html") + self.get_template_content(
+            "partials/live_picture.html"
+        )
         structure = self._extract_structure(content)
 
         matches, message = compare_or_create_snapshot("stream_structure", structure)
@@ -322,6 +326,8 @@ class TestCriticalUIElements:
     def test_stream_has_video_element(self):
         """Stream page must have video/image feed."""
         content = self.get_template_content("stream.html")
+        assert "partials/live_picture.html" in content
+        content = self.get_template_content("partials/live_picture.html")
         # Check for video feed reference
         assert "video_feed" in content or "<img" in content
 

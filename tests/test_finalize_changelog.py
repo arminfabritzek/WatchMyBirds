@@ -106,13 +106,11 @@ def test_rerun_notes_start_at_the_previous_release(tmp_path: Path) -> None:
     assert "previous release" not in notes
 
 
-def test_release_workflow_uses_and_archives_unreleased_notes() -> None:
+def test_release_workflow_publishes_the_prepared_notes() -> None:
     workflow = (REPO_ROOT / ".github/workflows/build-release.yml").read_text()
 
     assert "python3 app_code/scripts/prepare_release_changelog.py" in workflow
     assert "cat release_changes.md" in workflow
-    assert 'python3 scripts/finalize_changelog.py "$RELEASED"' in workflow
-    assert "git add APP_VERSION CHANGELOG.md" in workflow
 
 
 def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
@@ -140,6 +138,7 @@ def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
     for name in (
         "version_info.sh",
         "changelog_section.sh",
+        "release_is_final.sh",
         "prepare_release_changelog.py",
     ):
         shutil.copy(REPO_ROOT / "scripts" / name, scripts / name)
@@ -153,6 +152,8 @@ def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
     )
     for notes, expected_success in (("", False), ("- Restore camera recovery.", True)):
         changelog.write_text(_changelog(notes))
+        if notes:  # as in the release pull request
+            finalize_changelog(changelog, "0.5.6", "2026-09-02")
         result = subprocess.run(
             ["bash", "-c", steps[prepare_index]["run"]],
             cwd=tmp_path,
@@ -164,42 +165,5 @@ def test_release_notes_are_prepared_before_image_build(tmp_path: Path) -> None:
         if expected_success:
             assert (tmp_path / "release_changes.md").read_text().strip() == notes
         else:
-            assert "Release changelog preparation failed" in result.stderr
+            assert "no notes under '## 0.5.6'" in result.stderr
             assert not (tmp_path / "release_changes.md").exists()
-
-    changelog.write_text(_changelog(""))
-    subprocess.run(["git", "-C", str(app), "add", "."], check=True)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(app),
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.com",
-            "commit",
-            "-qm",
-            "fix: restore capture",
-        ],
-        check=True,
-    )
-    env["GITHUB_SHA"] = subprocess.run(
-        ["git", "-C", str(app), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    result = subprocess.run(
-        ["bash", "-c", steps[prepare_index]["run"]],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
-    notes = (tmp_path / "release_changes.md").read_text().strip()
-    assert "fix: restore capture" in notes
-    assert notes in result.stdout
-    finalize_changelog(changelog, "0.5.6", "2026-09-10")
-    assert notes in changelog.read_text()

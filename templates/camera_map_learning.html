@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Automatic map improvement - WatchMyBirds{% endblock %}
+{% macro action(name, label, look='secondary', confirm='', id='', about='') %}
+<form method="post" action="/camera-map/learning/{{ name }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    {% if id %}<input type="hidden" name="id" value="{{ id }}">{% endif %}
+    <button class="btn btn--{{ look }}" type="submit"{% if about %} aria-label="{{ about }}"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="page__header">
+    <h1 class="page__title">Automatic map improvement</h1>
+    <a class="btn btn--secondary" href="/camera-map">Camera map</a>
+</div>
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<div class="alert alert-{{ category }}" role="status">{{ message }}</div>
+{% endfor %}
+<div class="map-build">
+    <p>Your garden changes: snow, leaves, evening light. When this is on, the map adds new pictures of the same views
+        while the camera is used as usual, so it still finds its position. It never moves the camera for this,
+        and the pictures of the setup stay as they are.</p>
+    <p role="status"><strong>It is {{ 'on' if learning.enabled else 'off' }}.</strong>
+        {% if not learning.enabled and learning.entries %}What was learned is kept but not used.{% endif %}</p>
+    <div class="map-build__actions">
+        {% if learning.enabled %}{{ action('off', 'Switch off') }}{% else %}{{ action('on', 'Switch on', 'primary') }}{% endif %}
+    </div>
+    <h2>Learned pictures</h2>
+    {% if learning.entries %}
+    <p class="text-muted">{{ learning.entries|length }} of at most {{ learning.limit }} · {{ learning.megabytes }} MB{% if learning.waiting %} · {{ learning.waiting }} waiting for a second look{% endif %}</p>
+    <ul class="map-learned">
+        {% for entry in learning.entries %}
+        <li>
+            <img src="/camera-map/learning/{{ entry.id }}.jpg" alt="Learned picture from {{ entry.time }}" width="800" height="450" loading="lazy">
+            <div>{{ entry.text }}</div>
+            <div class="text-muted">{{ entry.time }} · used {{ entry.uses }} time{{ '' if entry.uses == 1 else 's' }}</div>
+            {{ action('undo', 'Take back', confirm='Take back this picture? Pictures that were added with its help go, too.', id=entry.id, about='Take back the picture from ' ~ entry.time) }}
+        </li>
+        {% endfor %}
+    </ul>
+    <div class="map-build__actions">{{ action('undo-all', 'Take everything back', 'outline-danger', 'Take back every learned picture? The map is then as it was after the setup.') }}</div>
+    {% else %}
+    <p class="text-muted">Nothing learned yet.{% if learning.waiting %} {{ learning.waiting }} waiting for a second look.{% endif %}</p>
+    {% endif %}
+    {% if learning.history %}
+    <details>
+        <summary>History</summary>
+        <ul>{% for item in learning.history %}<li>{{ item.time }} · {{ item.text }}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/assets/js/camera_map_build.js?v={{ asset_version }}" defer></script>
+{% endblock %}

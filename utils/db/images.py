@@ -28,8 +28,10 @@ def insert_image(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
             ptz_pan,
             ptz_tilt,
             ptz_zoom,
-            ptz_position_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            ptz_position_at,
+            ptz_map_id,
+            ptz_position_state
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             row.get("filename"),
@@ -49,6 +51,8 @@ def insert_image(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
             row.get("ptz_tilt"),
             row.get("ptz_zoom"),
             row.get("ptz_position_at"),
+            row.get("ptz_map_id"),
+            row.get("ptz_position_state"),
         ),
     )
     conn.commit()

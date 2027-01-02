@@ -34,7 +34,12 @@ from core.species_colours import assign_species_colours as _assign_species_colou
 from logging_config import get_logger
 from utils.cover_selection import cover_sort_key
 from web import view_helpers
-from web.services import db_service, gallery_service, review_quiz_service
+from web.services import (
+    db_service,
+    gallery_service,
+    ptz_map_service,
+    review_quiz_service,
+)
 
 logger = get_logger(__name__)
 config = get_config()
@@ -411,8 +416,16 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         except Exception:
             logger.exception("Photo-choice notice unavailable")
 
+    camera_map = None
+    if not archive_only and session.get("authenticated"):
+        try:
+            camera_map = ptz_map_service.status(ptz_map_service.of(_detection_manager))
+        except Exception:
+            logger.exception("Camera map unavailable")
+
     return render_template(
         "partials/homepage_archive.html" if archive_only else "stream.html",
+        camera_map=camera_map,
         title=title,
         current_path="/",
         visual_summary=visual_summary,
@@ -421,6 +434,9 @@ def index_route(*, archive_only: bool = False) -> str | tuple[str, int]:
         dashboard_stats=dashboard_stats,
         image_width=IMAGE_WIDTH,
         today_iso=today_iso,
+        live_aspect=None
+        if archive_only
+        else view_helpers.live_picture_aspect(_detection_manager),
         stream_source_mode=config.get("STREAM_SOURCE_MODE", "auto"),
         best_species_board=best_species_board,
         best_species_preview=best_species_preview,

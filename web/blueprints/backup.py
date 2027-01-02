@@ -92,6 +92,7 @@ def backup_create():
                 "include_originals",
                 "include_derivatives",
                 "include_settings",
+                "include_ptz_map",
             )
             if key in request.form
         }
@@ -99,6 +100,7 @@ def backup_create():
         include_originals = data.get("include_originals", True)
         include_derivatives = data.get("include_derivatives", False)
         include_settings = data.get("include_settings", True)
+        include_ptz_map = data.get("include_ptz_map", True)
 
         # Generate filename
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -119,6 +121,7 @@ def backup_create():
                     include_originals=include_originals,
                     include_derivatives=include_derivatives,
                     include_settings=include_settings,
+                    include_ptz_map=include_ptz_map,
                 )
             finally:
                 if not was_paused:

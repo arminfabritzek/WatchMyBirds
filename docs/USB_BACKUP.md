@@ -243,6 +243,9 @@ regenerate.
 
 ## What is NOT backed up
 
+- Visit clips (`clips/`), including those of photos with a star. They expire
+  after 30 days, and old snapshots would keep deleted clips for months. If the
+  SD card fails, all clips are lost; the photos of the same visits are restored
 - Audio recordings (audio is currently archived as a feature; will be
   added separately if/when audio returns to mainline)
 - `/opt/app/.venv/` — pip-rebuilt on every release, no point copying

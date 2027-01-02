@@ -478,6 +478,14 @@
                 });
                 break;
 
+            case 'play-clip':
+                if (window.WmVisitClips) window.WmVisitClips.play(actionEl);
+                break;
+
+            case 'delete-clip':
+                if (window.WmVisitClips) window.WmVisitClips.remove(actionEl);
+                break;
+
             case 'favorite':
                 if (typeof toggleFavorite === 'function' && detectionId) {
                     toggleFavorite(null, detectionId, actionEl);

@@ -43,6 +43,7 @@ ALLOWED_ARCHIVE_PATHS = frozenset(
         "backup_manifest.json",
         "originals/",
         "derivatives/",
+        "ptz_map/",
     ]
 )
 
@@ -148,7 +149,7 @@ def _is_safe_tar_path(member: tarfile.TarInfo) -> tuple[bool, str]:
         return True, ""
 
     # Allow directories under allowed prefixes
-    if top_level in ("originals", "derivatives"):
+    if top_level in ("originals", "derivatives", "ptz_map"):
         return True, ""
 
     return False, f"Unexpected path blocked: {name}"
@@ -182,6 +183,7 @@ def analyze_backup_archive(archive_path: Path) -> dict:
             "has_derivatives": bool,
             "has_settings": bool,
             "has_manifest": bool,
+            "has_ptz_map": bool,
             "originals_count": int,
             "derivatives_count": int,
             "db_size_bytes": int,
@@ -200,6 +202,7 @@ def analyze_backup_archive(archive_path: Path) -> dict:
         "has_derivatives": False,
         "has_settings": False,
         "has_manifest": False,
+        "has_ptz_map": False,
         "originals_count": 0,
         "derivatives_count": 0,
         "db_size_bytes": 0,
@@ -320,6 +323,9 @@ def analyze_backup_archive(archive_path: Path) -> dict:
                     result["has_originals"] = True
                     if member.isfile():
                         result["originals_count"] += 1
+
+                elif name.startswith("ptz_map/"):
+                    result["has_ptz_map"] = True
 
                 elif name.startswith("derivatives/"):
                     result["has_derivatives"] = True
@@ -528,6 +534,7 @@ def restore_from_archive(
     include_settings: bool = False,
     db_strategy: str = "merge",  # "merge" | "replace"
     on_progress: callable = None,
+    include_ptz_map: bool = True,
 ) -> Generator[dict, None, None]:
     """
     Streaming Restore with Progress-Updates.
@@ -540,6 +547,7 @@ def restore_from_archive(
         include_settings: Import settings
         db_strategy: "merge" (add to existing) or "replace" (full replace)
         on_progress: Optional callback for progress updates
+        include_ptz_map: Import camera maps that are not on this station yet
 
     Yields:
         dict: {
@@ -750,6 +758,16 @@ def restore_from_archive(
                         imported_count,
                         f"Imported {imported_count} derivatives",
                     )
+
+            if include_ptz_map and analysis["has_ptz_map"]:
+                yield emit("ptz_map", 0, 1, "Importing camera map...")
+                from core.ptz_map_setup import restore_setups
+                from utils.camera_storage import get_camera_storage
+
+                restored = restore_setups(
+                    staging_dir / "ptz_map", pm, get_camera_storage().ptz_map_keys()
+                )
+                yield emit("ptz_map", 1, 1, f"Imported {restored} camera map(s)")
 
             # Stage 7: Import Database (if requested)
             if include_db and analysis["has_db"]:
@@ -1714,6 +1732,12 @@ def _merge_database(
             manual_mapping=manual_mapping,
         )
         result["stats"]["observation_rollups"] = _merge_observation_rollups(conn)
+        from utils.db.ptz_views import merge_view_intervals
+
+        result["stats"]["ptz_view_intervals"] = merge_view_intervals(conn)
+        from utils.db.ptz_regions import merge_regions
+
+        result["stats"]["detection_regions"] = merge_regions(conn)
 
         conn.commit()
         cursor.execute("DETACH DATABASE backup")

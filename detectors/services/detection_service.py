@@ -116,8 +116,11 @@ class DetectionService(DetectionInterface):
         start_time = time.perf_counter()
 
         try:
+            # Settings can replace the detector from another thread meanwhile;
+            # the person result must come from the one that saw this frame.
+            detector = self._detector
             object_detected, original_frame, detection_info_list = (
-                self._detector.detect_objects(
+                detector.detect_objects(
                     frame,
                     confidence_threshold=confidence_threshold,
                     save_threshold=save_threshold,
@@ -131,18 +134,19 @@ class DetectionService(DetectionInterface):
                 sum(inference_time_ms >= n for n in (50, 100, 250, 1000, 5000)),
             )
 
+            model = getattr(detector, "model", None)
+            person_score = getattr(model, "last_person_score", None)
+
             return DetectionResult(
                 detected=object_detected,
                 original_frame=original_frame,
                 detections=detection_info_list,
                 model_id=self._model_id,
                 inference_time_ms=inference_time_ms,
-                stage_timings_ms=dict(
-                    getattr(
-                        getattr(self._detector, "model", None),
-                        "last_stage_timings_ms",
-                        {},
-                    )
+                stage_timings_ms=dict(getattr(model, "last_stage_timings_ms", {})),
+                person_score=person_score,
+                person_detected=(
+                    person_score is not None and person_score >= model.person_threshold
                 ),
             )
 
@@ -162,6 +166,13 @@ class DetectionService(DetectionInterface):
     def get_model_id(self) -> str:
         """Returns the model identifier."""
         return self._model_id
+
+    def knows_persons(self) -> bool | None:
+        """Whether the loaded model can find persons; None before loading."""
+        model = getattr(self._detector, "model", None)
+        if model is None:
+            return None
+        return model.person_class_id is not None
 
     def is_ready(self) -> bool:
         """Checks if the detector is ready for inference."""

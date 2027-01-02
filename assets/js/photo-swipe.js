@@ -50,7 +50,7 @@
             if (!width || Math.abs(stage.scrollLeft - width) < width * .8) return;
             const next = stage.scrollLeft > width;
             center();
-            if (!modal.matches('.show') || modal.querySelector('.is-editing,.wm-image-viewer--zoomed')) return;
+            if (!modal.matches('.show') || modal.querySelector('.is-editing,.wm-image-viewer--zoomed,.wm-clip-player')) return;
             nav.querySelector(next ? '.next-btn' : '.prev-btn').click();
         }
         function scroll() {

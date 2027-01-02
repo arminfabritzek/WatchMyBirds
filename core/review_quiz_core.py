@@ -32,6 +32,7 @@ from core.events import build_bird_events
 from core.quiz_rejections_core import ruled_out as ruled_out_species
 from utils.db.browse import DAY, begin_browse, browse_source
 from utils.db.detections import effective_bbox_projection_sql
+from utils.db.ptz_regions import held_by_area
 from utils.image_ops import encode_context_crop
 from utils.path_manager import PathManager
 
@@ -559,11 +560,14 @@ def load_quiz_series(
     today: date,
     exclude: Iterable[int] = (),
     visitor: str | None = None,
+    guest: bool = False,
 ) -> list[QuizSeries]:
     """Load open Review series of the last ``QUIZ_WINDOW_DAYS`` days.
 
     The owner's quiz "No" notes always count; a visitor's only for that
-    visitor (``visitor`` is their session name).
+    visitor (``visitor`` is their session name). A guest is not asked about
+    photos from a false-alarm area: most show no bird, and the owner chose to
+    look at them first.
     """
     begin_browse(conn)
     source = browse_source(conn)
@@ -575,6 +579,7 @@ def load_quiz_series(
             f"AND {DAY} >= ? ORDER BY timestamp, object_key",
             (cutoff,),
         )
+        if not (guest and held_by_area(row["decision_reasons"]))
     ]
     ids = [int(row["detection_id"]) for row in rows if row.get("detection_id")]
     geography: dict[int, str | None] = {}

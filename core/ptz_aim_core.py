@@ -7,10 +7,12 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any, Protocol
 
 import numpy as np
 
+from core.ptz_owner import Lease, LeaseRefused, LeaseRevoked
 from core.visual_ptz_core import (
     ClosedLoopVisualPtz,
     VisualPtzIteration,
@@ -47,6 +49,7 @@ class AimController:
         mover: Callable[[int, float, float, int], None],
         stopper: Callable[[int], None],
         external_pause: ExternalPauseController | None = None,
+        acquire: Callable[[int, str, Callable[[], None]], Lease] | None = None,
         aligner: FeatureAligner | None = None,
         limits: VisualPtzLimits | None = None,
         sleep: Callable[[float], None] = time.sleep,
@@ -55,6 +58,8 @@ class AimController:
         self._mover = mover
         self._stopper = stopper
         self._external_pause = external_pause
+        self._acquire = acquire
+        self._pause_held = False
         self._aligner = aligner or FeatureAligner(method="auto")
         self._limits = limits or VisualPtzLimits(
             max_iterations=5,
@@ -100,20 +105,30 @@ class AimController:
             if self._status["active"]:
                 raise AimBusyError("A click-to-aim session is already active")
 
-        pause_acquired = False
+        lease = None
+        if self._acquire is not None:
+            try:
+                lease = self._acquire(
+                    int(camera_id), self._PAUSE_REASON, self._on_camera_taken
+                )
+            except LeaseRefused as exc:
+                raise AimBusyError(str(exc)) from exc
+        started = False
         try:
             if self._external_pause is not None:
                 try:
                     self._external_pause.pause_for_external(self._PAUSE_REASON)
                 except RuntimeError as exc:
                     raise AimBusyError(str(exc)) from exc
-                pause_acquired = True
+                self._pause_held = True
             reference = self._frame_supplier()
             if reference is None or reference.size == 0:
                 raise AimUnavailableError("No fresh camera frame is available")
 
             session_id = uuid.uuid4().hex
             self._cancel.clear()
+            if lease is not None and lease.revoked:
+                raise AimBusyError("Another camera action took over")
             with self._lock:
                 if self._status["active"]:
                     raise AimBusyError("A click-to-aim session is already active")
@@ -138,16 +153,30 @@ class AimController:
             worker = threading.Thread(
                 target=self._run,
                 args=(session_id, int(camera_id), reference, (target_x, target_y)),
-                kwargs={"pause_acquired": pause_acquired},
+                kwargs={"lease": lease},
                 daemon=True,
                 name=f"ptz-aim-{camera_id}",
             )
             worker.start()
-            pause_acquired = False
+            started = True
             return self.status()
         finally:
-            if pause_acquired and self._external_pause is not None:
-                self._external_pause.resume_from_external()
+            if not started:
+                self._release_pause()
+                if lease is not None:
+                    lease.release()
+
+    def _on_camera_taken(self) -> None:
+        self._cancel.set()
+        # The new owner may want to pause following itself, before this
+        # session's thread has ended.
+        self._release_pause()
+
+    def _release_pause(self) -> None:
+        with self._lock:
+            held, self._pause_held = self._pause_held, False
+        if held and self._external_pause is not None:
+            self._external_pause.resume_from_external()
 
     def cancel(self, camera_id: int) -> dict[str, Any]:
         with self._lock:
@@ -172,7 +201,18 @@ class AimController:
         reference: np.ndarray,
         reference_anchor: tuple[float, float],
         *,
-        pause_acquired: bool,
+        lease: Lease | None = None,
+    ) -> None:
+        with lease.acting() if lease is not None else nullcontext():
+            self._run_session(session_id, camera_id, reference, reference_anchor, lease)
+
+    def _run_session(
+        self,
+        session_id: str,
+        camera_id: int,
+        reference: np.ndarray,
+        reference_anchor: tuple[float, float],
+        lease: Lease | None,
     ) -> None:
         final_state = "target_lost"
         final_message = "The selected point could not be verified"
@@ -204,6 +244,8 @@ class AimController:
                 "max_iterations": "safety_stop",
             }.get(run.status, "target_lost")
             final_message = run.message
+        except LeaseRevoked:
+            final_state, final_message = "cancelled", "Another camera action took over"
         except Exception:
             logger.exception("Click-to-aim session failed")
         finally:
@@ -212,11 +254,12 @@ class AimController:
             except Exception:
                 logger.exception("Click-to-aim final PTZ stop failed")
             finally:
-                if pause_acquired and self._external_pause is not None:
-                    try:
-                        self._external_pause.resume_from_external()
-                    except Exception:
-                        logger.exception("Click-to-aim Auto-PTZ resume failed")
+                try:
+                    self._release_pause()
+                except Exception:
+                    logger.exception("Click-to-aim Auto-PTZ resume failed")
+                if lease is not None:
+                    lease.release()
                 self._finish(session_id, final_state, final_message)
 
     def _frame_supplier_required(self) -> np.ndarray:

@@ -4,6 +4,8 @@ for composite score, agreement, bbox quality, unknown score, decision
 evaluation and version tagging.
 """
 
+import json
+
 import pytest
 
 from detectors.interfaces.classification import DecisionState
@@ -249,3 +251,42 @@ def test_policy_enabled_returns_confirmed(
 
     assert result.decision_state == DecisionState.CONFIRMED
     assert result.decision_reasons_json == "[]"
+
+
+def test_false_alarm_area_sends_a_confirmed_bird_to_review(
+    good_bbox, hd_frame_shape, decision_policy, capability_registry
+):
+    """Same numbers as the happy path; only the spot is different."""
+    result = compute_detection_signals(
+        bbox=good_bbox,
+        frame_shape=hd_frame_shape,
+        od_conf=0.9,
+        species_key="Parus_major",
+        cls_conf=0.8,
+        top_k_confidences=[0.8, 0.05, 0.03, 0.02, 0.01],
+        decision_policy=decision_policy,
+        capability_registry=capability_registry,
+        false_alarm_area=True,
+    )
+    assert result.decision_state == DecisionState.UNCERTAIN
+    assert "FALSE_POSITIVE_REGION" in json.loads(result.decision_reasons_json)
+    assert result.score == pytest.approx(0.8), "scores stay as they were"
+
+
+def test_false_alarm_area_is_named_only_where_it_decides(
+    good_bbox, hd_frame_shape, decision_policy, capability_registry
+):
+    result = compute_detection_signals(
+        bbox=good_bbox,
+        frame_shape=hd_frame_shape,
+        od_conf=0.9,
+        species_key="Parus_major",
+        cls_conf=0.2,
+        top_k_confidences=[0.2, 0.1, 0.1, 0.1, 0.1],
+        decision_policy=decision_policy,
+        capability_registry=capability_registry,
+        false_alarm_area=True,
+    )
+    assert result.decision_state != DecisionState.CONFIRMED
+    reasons = json.loads(result.decision_reasons_json)
+    assert reasons and "FALSE_POSITIVE_REGION" not in reasons

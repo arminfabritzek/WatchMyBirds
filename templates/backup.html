@@ -80,6 +80,16 @@
             <div class="backup-option__desc">All configuration settings.</div>
         </div>
 
+        {# Camera map: only on stations that have one #}
+        <div class="backup-option selected hidden" id="ptzMapOption" onclick="toggleOption(this, 'include_ptz_map')">
+            <input type="checkbox" id="include_ptz_map" checked>
+            <div class="backup-option__content">
+                <div class="backup-option__title">Camera Map</div>
+                <div class="backup-option__size" id="ptzMapSize">-</div>
+            </div>
+            <div class="backup-option__desc">Map and places of the PTZ camera. WatchMyBirds versions without camera maps cannot import a backup that contains one.</div>
+        </div>
+
         {# Derivatives #}
         <div class="backup-option" onclick="toggleOption(this, 'include_derivatives')">
             <input type="checkbox" id="include_derivatives">
@@ -139,6 +149,8 @@
                 `${stats.originals_count} files (${formatMB(stats.originals_size_mb)})`;
             document.getElementById('derivativesSize').textContent =
                 `${stats.derivatives_count} files (${formatMB(stats.derivatives_size_mb)})`;
+            document.getElementById('ptzMapSize').textContent = formatBytes(stats.ptz_map_size_bytes || 0);
+            document.getElementById('ptzMapOption').classList.toggle('hidden', !stats.ptz_map_size_bytes);
             document.getElementById('settingsSize').textContent =
                 stats.settings_exists ? formatBytes(stats.settings_size_bytes) : 'Not available';
 
@@ -193,6 +205,7 @@
         if (document.getElementById('include_originals').checked) totalBytes += stats.originals_size_bytes || 0;
         if (document.getElementById('include_derivatives').checked) totalBytes += stats.derivatives_size_bytes || 0;
         if (document.getElementById('include_settings').checked) totalBytes += stats.settings_size_bytes || 0;
+        if (document.getElementById('include_ptz_map').checked) totalBytes += stats.ptz_map_size_bytes || 0;
 
         const estimated = totalBytes * 0.85;
         document.getElementById('totalSize').textContent = '~' + formatBytes(estimated);
@@ -209,7 +222,8 @@
             include_db: document.getElementById('include_db').checked,
             include_originals: document.getElementById('include_originals').checked,
             include_derivatives: document.getElementById('include_derivatives').checked,
-            include_settings: document.getElementById('include_settings').checked
+            include_settings: document.getElementById('include_settings').checked,
+            include_ptz_map: document.getElementById('include_ptz_map').checked
         };
 
         btn.disabled = true;

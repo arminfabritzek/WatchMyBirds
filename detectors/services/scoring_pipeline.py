@@ -10,7 +10,10 @@ from detectors.interfaces.classification import DecisionState, compute_unknown_s
 from detectors.od_classes import is_bird_od_class
 from detectors.services.bbox_quality_service import compute_bbox_quality
 from detectors.services.capability_registry import CapabilityRegistry
-from detectors.services.decision_policy_service import DecisionPolicyService
+from detectors.services.decision_policy_service import (
+    REASON_FALSE_POSITIVE_REGION,
+    DecisionPolicyService,
+)
 
 DEFAULT_NON_BIRD_CONFIRM_THRESHOLD = 0.80
 
@@ -44,6 +47,7 @@ def compute_detection_signals(
     decision_level: str | None = "species",
     non_bird_confirm_threshold: float = DEFAULT_NON_BIRD_CONFIRM_THRESHOLD,
     non_bird_confirm_threshold_fn: Callable[[str], float] | None = None,
+    false_alarm_area: bool = False,
 ) -> ScoringResult:
     """Apply signal thresholds and the shared admission checks once at capture."""
     bbox_q = compute_bbox_quality(bbox, frame_shape)
@@ -79,6 +83,10 @@ def compute_detection_signals(
     )
     if decision_level != "species":
         admission.append("NO_SPECIES_LEVEL_DECISION")
+    # Only where the area alone decides: other reasons say more about the photo,
+    # and the deletion plan keeps what nothing but an area holds back.
+    if false_alarm_area and not admission and state == DecisionState.CONFIRMED:
+        admission.append(REASON_FALSE_POSITIVE_REGION)
     if admission and state == DecisionState.CONFIRMED:
         state = DecisionState.UNCERTAIN
     return ScoringResult(

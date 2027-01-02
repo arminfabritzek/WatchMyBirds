@@ -7,12 +7,14 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import yaml
 
-from camera.ptz_client import PtzClient
+from camera.ptz_client import PtzClient, camera_refused
 from config import get_config
+from core import ptz_owner, ptz_preset_brake, ptz_stop_keeper
 from utils.camera_storage import DEFAULT_PTZ_CONFIG, get_camera_storage
 from utils.log_safety import safe_log_value as _slv
 from utils.path_manager import get_path_manager
@@ -70,6 +72,33 @@ _ptz_move_waiting: dict[int, int] = {}  # camera_id -> moves currently waiting
 _ptz_stop_generation: dict[int, int] = {}  # camera_id -> monotonic stop counter
 
 
+class CameraNotFound(ValueError):
+    """The camera is not in the settings (any more)."""
+
+
+# Told about every pan, tilt, zoom or preset move before it is sent: the camera and
+# whether the move zooms in.
+_motion_listeners: list[Callable[[int, bool], None]] = []
+
+
+def add_motion_listener(listener: Callable[[int, bool], None]) -> None:
+    if listener not in _motion_listeners:
+        _motion_listeners.append(listener)
+
+
+def remove_motion_listener(listener: Callable[[int, bool], None]) -> None:
+    if listener in _motion_listeners:
+        _motion_listeners.remove(listener)
+
+
+def _announce_motion(camera_id: int, *, zooms_in: bool = False) -> None:
+    for listener in list(_motion_listeners):
+        try:
+            listener(camera_id, zooms_in)
+        except Exception:  # noqa: BLE001 - a listener must never block a move
+            logger.exception("PTZ motion listener failed")
+
+
 def _float_in_range(value: Any, default: float, low: float, high: float) -> float:
     try:
         parsed = float(value)
@@ -92,6 +121,9 @@ def normalize_ptz_config(raw_config: dict[str, Any] | None) -> dict[str, Any]:
     raw = raw_config or {}
     return {
         "enabled": bool(raw.get("enabled", defaults["enabled"])),
+        "follow_with_map": bool(
+            raw.get("follow_with_map", defaults["follow_with_map"])
+        ),
         "profile_index": _int_in_range(
             raw.get("profile_index"), defaults["profile_index"], 0, 8
         ),
@@ -231,8 +263,6 @@ def _normalize_preset_metadata(raw_meta: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-
-
 def get_ptz_config(camera_id: int) -> dict[str, Any] | None:
     storage = get_camera_storage()
     camera = storage.get_camera(camera_id, include_password=False)
@@ -259,9 +289,11 @@ def update_ptz_config(
     new_overview = (config.get("overview_preset") or "").strip()
     if new_overview and new_overview != prev_overview:
         try:
-            client = _client_for_camera(camera_id)
-            client.goto_preset(preset_token=new_overview)
-            home_ok = client.set_home_position()
+            _announce_motion(camera_id)
+            with ptz_owner.motion(camera_id), _command_lock_for_camera(camera_id):
+                client = _client_for_camera(camera_id)
+                _send_preset(camera_id, client, new_overview)
+                home_ok = client.set_home_position()
             logger.info(
                 "PTZ overview preset bound camera_id=%s preset=%s set_home=%s",
                 _slv(camera_id),
@@ -395,8 +427,6 @@ def capture_overview_snapshot(camera_id: int) -> dict[str, Any] | None:
     the camera is missing or no overview preset is configured. Raises on
     ONVIF or HTTP errors.
     """
-    import time as _time
-
     import requests
     from requests.auth import HTTPBasicAuth, HTTPDigestAuth
 
@@ -413,16 +443,21 @@ def capture_overview_snapshot(camera_id: int) -> dict[str, Any] | None:
     if not overview:
         raise ValueError("Overview preset is not configured")
 
-    client = _client_for_camera(camera_id)
     logger.info(
         "PTZ snapshot capture camera_id=%s overview=%s",
         _slv(camera_id),
         _slv(overview),
     )
-    client.goto_preset(preset_token=overview)
-    _time.sleep(2.5)  # camera settling time before snapshot
-
-    snapshot_uri = client.get_snapshot_uri()
+    lease = ptz_owner.acquire(camera_id, ptz_owner.Owner.USER, "Overview picture")
+    try:
+        with lease.acting():
+            goto_preset(camera_id, overview)
+        lease.wait(2.5)  # camera settling time before snapshot
+        lease.check()
+        with _command_lock_for_camera(camera_id):
+            snapshot_uri = _client_for_camera(camera_id).get_snapshot_uri()
+    finally:
+        lease.release()
 
     username = str(camera.get("username") or "")
     password = str(camera.get("password") or "")
@@ -524,6 +559,80 @@ def remove_preset(camera_id: int, preset_token: str) -> bool:
     return True
 
 
+def _stop_client(camera_id: int, client: PtzClient, *, meant: bool = True) -> None:
+    """Stop, also a preset drive of a camera that ignores Stop during one.
+
+    ``meant=False``: an arrow began or was let go, or a bird was lost. Then the drive is only ended where
+    the camera map sees when it is over. Without a map the zoom pulse would spoil the
+    view for many seconds after the camera has arrived."""
+    if not meant and not ptz_preset_brake.watched(camera_id):
+        client.stop()
+        return
+    ptz_preset_brake.stop(
+        camera_id,
+        client.stop,
+        lambda: client.continuous_move(
+            zoom=ptz_preset_brake.PULSE_ZOOM, duration_ms=ptz_preset_brake.PULSE_MS
+        ),
+    )
+
+
+def _send_preset(
+    camera_id: int, client: PtzClient, preset_token: str, **options: Any
+) -> None:
+    """GotoPreset. It takes over from a preset drive that is still going on."""
+    drives = ptz_preset_brake.running(camera_id)
+    ptz_preset_brake.begun(camera_id)
+    try:
+        client.goto_preset(preset_token=preset_token, **options)
+    except Exception as exc:
+        if camera_refused(exc) and not drives:
+            ptz_preset_brake.over(camera_id)
+        raise
+
+
+class PresetAccess:
+    """The presets of a camera for the camera map. Whoever calls holds the command
+    lock (``command_lock``)."""
+
+    def __init__(self, camera_id: int) -> None:
+        self._camera_id = int(camera_id)
+
+    def _ask(self, action: Callable[[PtzClient], Any]) -> Any:
+        try:
+            return action(_get_cached_client(self._camera_id))
+        except Exception:
+            clear_ptz_client_cache(self._camera_id)
+            raise
+
+    def goto(self, token: str) -> None:
+        self._ask(lambda client: client.goto_preset(preset_token=token))
+
+    def save(self, name: str, token: str) -> str:
+        """Store the current view; returns the token the camera used. Never without a
+        token: the camera would choose, and may overwrite a preset of the user."""
+        if not token:
+            raise ValueError("a preset is only stored to a named slot")
+        return str(
+            self._ask(lambda client: client.set_preset(name=name, preset_token=token))
+        )
+
+    def tokens(self) -> list[str]:
+        """What the camera lists. Some list every slot, used or not."""
+        return [p.token for p in self._ask(lambda client: client.list_presets())]
+
+    def maximum(self) -> int:
+        """How many presets the camera says it has; 0 if it does not say."""
+        declared = probe_capabilities(self._camera_id).get("declared") or {}
+        return int(declared.get("max_presets") or 0)
+
+    def reserved(self) -> list[str]:
+        """Presets of the settings: the overview, then the zones."""
+        config = get_ptz_config(self._camera_id) or {}
+        tokens = [config.get("overview_preset"), *(config.get("preset_metadata") or {})]
+        return list(dict.fromkeys(str(token) for token in tokens if token))
+
+
 def goto_preset(camera_id: int, preset_token: str, speed: float | None = None) -> None:
     logger.info(
         "PTZ goto preset camera_id=%s preset=%s",
@@ -531,10 +640,20 @@ def goto_preset(camera_id: int, preset_token: str, speed: float | None = None) -
         _slv(preset_token),
     )
     generation = _current_stop_generation(camera_id)
+    _announce_motion(camera_id)
+
+    def go(client: PtzClient) -> None:
+        if ptz_stop_keeper.lost(camera_id):
+            # End the old move first; a Stop after the preset would cut it short.
+            client.stop()
+            ptz_stop_keeper.confirmed(camera_id)
+        _send_preset(camera_id, client, preset_token, speed=speed)
+
     _run_ptz_command(
         camera_id,
-        lambda client: client.goto_preset(preset_token=preset_token, speed=speed),
+        go,
         skip_if_superseded=generation,
+        moves=True,
     )
 
 
@@ -563,27 +682,78 @@ def continuous_move(
         zoom,
         duration_ms,
     )
+
+    def move(client: PtzClient) -> None:
+        try:
+            if ptz_preset_brake.running(camera_id) and ptz_preset_brake.watched(
+                camera_id
+            ):
+                _stop_client(camera_id, client)
+            client.continuous_move(
+                pan=pan, tilt=tilt, zoom=zoom, duration_ms=duration_ms
+            )
+        except Exception:
+            # The start or its Stop got lost: the camera may be turning.
+            stop_until_confirmed(camera_id, meant=False)
+            raise
+        ptz_stop_keeper.confirmed(camera_id)
+
     try:
+        _announce_motion(camera_id, zooms_in=zoom > 0)
         _run_ptz_command(
             camera_id,
-            lambda client: client.continuous_move(
-                pan=pan,
-                tilt=tilt,
-                zoom=zoom,
-                duration_ms=duration_ms,
-            ),
+            move,
             skip_if_superseded=generation,
+            moves=True,
         )
     finally:
         _release_move_slot(camera_id)
 
 
-def stop(camera_id: int) -> None:
+def stop(camera_id: int, *, release: bool = False) -> None:
+    """``release``: an arrow was let go; anything else is a Stop that is meant."""
+    meant = not release and not ptz_owner.acts_by_itself()
+    if not ptz_owner.prepare_stop(camera_id, release=release):
+        logger.debug("PTZ stop of a replaced job skipped camera_id=%s", _slv(camera_id))
+        return
     # Bump the stop generation FIRST so any move already waiting for the lock
     # sees that it has been superseded and skips its ONVIF call when it wakes.
     _bump_stop_generation(camera_id)
     logger.info("PTZ stop camera_id=%s", _slv(camera_id))
-    _run_ptz_command(camera_id, lambda client: client.stop())
+    try:
+        _run_ptz_command(
+            camera_id,
+            lambda client: _stop_client(camera_id, client, meant=meant),
+        )
+    except Exception:
+        stop_until_confirmed(camera_id, meant=meant)
+        raise
+    ptz_owner.confirm_standstill(camera_id)
+    ptz_stop_keeper.confirmed(camera_id)
+
+
+def stop_until_confirmed(camera_id: int, *, meant: bool = True) -> threading.Event:
+    """Repeat Stop in the background until the camera confirms one.
+
+    For a move that lost its Stop, however long the connection stays away. The
+    returned event is set once the camera stands. It ends nobody's job.
+    """
+
+    def stop_if_still_lost(client: PtzClient) -> None:
+        # Checked under the command lock: a move that started since has its own Stop.
+        if ptz_stop_keeper.lost(camera_id):
+            _stop_client(camera_id, client, meant=meant)
+
+    def send() -> None:
+        try:
+            _run_ptz_command(camera_id, stop_if_still_lost)
+        except CameraNotFound:
+            logger.info("PTZ stop given up: the camera was removed")
+        # First the owner, so that whoever waits for the event finds the camera free.
+        ptz_owner.confirm_standstill(camera_id)
+        ptz_stop_keeper.confirmed(camera_id)
+
+    return ptz_stop_keeper.keep_stopping(camera_id, send, camera_refused)
 
 
 def get_focus_capabilities(camera_id: int) -> dict[str, Any]:
@@ -616,6 +786,7 @@ def continuous_focus(camera_id: int, *, speed: float, duration_ms: int = 250) ->
                 speed=speed, duration_ms=duration_ms
             ),
             skip_if_superseded=generation,
+            moves=True,
         )
     finally:
         _release_move_slot(camera_id)
@@ -641,6 +812,7 @@ def relative_focus(
             camera_id,
             lambda client: client.relative_focus(distance=distance, speed=speed),
             skip_if_superseded=generation,
+            moves=True,
         )
     finally:
         _release_move_slot(camera_id)
@@ -785,7 +957,11 @@ def _release_move_slot(camera_id: int) -> None:
 
 
 def _run_ptz_command(
-    camera_id: int, action, *, skip_if_superseded: int | None = None
+    camera_id: int,
+    action,
+    *,
+    skip_if_superseded: int | None = None,
+    moves: bool = False,
 ) -> None:
     """Run one PTZ command against the cached client under the per-camera lock.
 
@@ -797,7 +973,14 @@ def _run_ptz_command(
     On any error the cached client is evicted so the next command rebuilds a
     fresh ONVIF connection — credentials may have rotated, the socket may have
     dropped, or the camera may have rebooted.
+
+    ``moves`` marks commands that need the camera (``core/ptz_owner.py``); they
+    raise ``LeaseRefused`` or ``LeaseRevoked`` when someone else has it.
     """
+    if moves:
+        with ptz_owner.motion(camera_id):
+            _run_ptz_command(camera_id, action, skip_if_superseded=skip_if_superseded)
+        return
     lock = _command_lock_for_camera(camera_id)
     with lock:
         if (
@@ -897,8 +1080,24 @@ def _camera_or_raise(camera_id: int) -> dict[str, Any]:
     storage = get_camera_storage()
     camera = storage.get_camera(camera_id, include_password=True)
     if not camera:
-        raise ValueError(f"Camera {camera_id} not found")
+        raise CameraNotFound(f"Camera {camera_id} not found")
     return camera
+
+
+def connection_settings(camera_id: int) -> dict[str, Any]:
+    """Address and login for a second connection to the same camera."""
+    return _connection_fingerprint(_camera_or_raise(camera_id))
+
+
+def command_lock(camera_id: int) -> threading.Lock:
+    """For single requests of another client, so that a Stop never waits longer
+    than one of them."""
+    return _command_lock_for_camera(camera_id)
+
+
+def announce_motion(camera_id: int) -> None:
+    """For movers that do not use the functions above."""
+    _announce_motion(camera_id)
 
 
 def _client_for_camera(camera_id: int) -> PtzClient:

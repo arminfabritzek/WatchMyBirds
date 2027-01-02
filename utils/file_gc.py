@@ -379,6 +379,10 @@ def hard_delete_detections(
 
         conn.commit()
 
+        from core.visit_clips import remove_unlinked_clips
+
+        remove_unlinked_clips(conn, pm)
+
     return {
         "purged": True,
         "count": len(affected_ids),

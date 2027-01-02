@@ -75,9 +75,7 @@ class SharpnessJob(JobBase):
         conn = sqlite3.connect(str(db_path))
         conn.execute("PRAGMA busy_timeout=15000;")
         try:
-            return self._run_inner(
-                conn, crops_root, batch_size, stop_event, reason
-            )
+            return self._run_inner(conn, crops_root, batch_size, stop_event, reason)
         finally:
             conn.close()
 
@@ -175,9 +173,7 @@ class SharpnessJob(JobBase):
             for detection_id, thumb_name, image_filename in rows:
                 if stop_event.is_set():
                     break
-                crop_path = _resolve_crop_path(
-                    crops_root, thumb_name, image_filename
-                )
+                crop_path = _resolve_crop_path(crops_root, thumb_name, image_filename)
                 if crop_path is None or not crop_path.exists():
                     skipped += 1
                     continue
@@ -192,8 +188,7 @@ class SharpnessJob(JobBase):
                     done += 1
                 except Exception:
                     logger.exception(
-                        "SharpnessJob: failed to score detection %d "
-                        "(crop=%s)",
+                        "SharpnessJob: failed to score detection %d (crop=%s)",
                         detection_id,
                         crop_path,
                     )
@@ -243,8 +238,7 @@ class SharpnessJob(JobBase):
             },
         )
         logger.info(
-            "SharpnessJob: finished — done=%d skipped=%d errored=%d "
-            "elapsed=%.1fs",
+            "SharpnessJob: finished — done=%d skipped=%d errored=%d elapsed=%.1fs",
             done,
             skipped,
             errored,
@@ -289,6 +283,7 @@ class SharpnessJob(JobBase):
                    SET quality_gallery_ok = 1
                  WHERE sharpness_score IS NOT NULL
                    AND status = 'active'
+                   AND quality_gallery_ok IS NOT 1
                 """
             )
             conn.commit()
@@ -322,15 +317,17 @@ class SharpnessJob(JobBase):
             return
         cutoff = float(cutoff_row[0])
 
+        # The cutoff barely moves from night to night. Writing every row anyway
+        # put the whole table into the WAL file.
         conn.execute(
             """
             UPDATE detections
-               SET quality_gallery_ok = CASE
-                     WHEN sharpness_score < ? THEN 0 ELSE 1 END
+               SET quality_gallery_ok = (sharpness_score >= :cutoff)
              WHERE sharpness_score IS NOT NULL
                AND status = 'active'
+               AND quality_gallery_ok IS NOT (sharpness_score >= :cutoff)
             """,
-            (cutoff,),
+            {"cutoff": cutoff},
         )
         conn.commit()
 
@@ -390,9 +387,7 @@ def _resolve_db_path() -> Path:
 def _resolve_crops_root() -> Path:
     output_dir = Path(os.environ.get("OUTPUT_DIR", "/opt/app/data/output"))
     return Path(
-        os.environ.get(
-            "WMB_CROPS_ROOT", str(output_dir / "derivatives" / "thumbs")
-        )
+        os.environ.get("WMB_CROPS_ROOT", str(output_dir / "derivatives" / "thumbs"))
     )
 
 

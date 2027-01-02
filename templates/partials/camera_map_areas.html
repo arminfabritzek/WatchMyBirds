@@ -1,0 +1,9 @@
+{# False-alarm areas (UI_COMPONENTS.md, "False-alarm areas"). Filled by camera_map_areas.js. #}
+<div class="camera-map__places" id="mapAreas" hidden>
+    <h3>False-alarm areas</h3>
+    <p class="camera-map__facts">Spots where you often answered "No bird". New birds in an active area wait in
+        <a href="{{ url_for('review.review_page') }}">Review</a>. Until you answer, they are not in the gallery or the
+        counts and send no message. Nothing is deleted because of an area.</p>
+    <ol class="camera-map__list"></ol>
+    <p class="camera-map__message" id="mapAreasMessage" role="status" aria-live="polite"></p>
+</div>

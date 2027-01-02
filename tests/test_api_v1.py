@@ -690,7 +690,7 @@ class TestApiV1PtzManualMove:
         with patch.object(api_v1_module, "ptz_service") as mock_ptz:
             response = client.post("/api/v1/cameras/0/ptz/stop")
         assert response.status_code == 200
-        mock_ptz.stop.assert_called_once_with(0)
+        mock_ptz.stop.assert_called_once_with(0, release=False)
 
     def test_focus_capabilities_endpoint(self, client):
         """The UI can discover focus support without moving the lens."""

@@ -100,6 +100,8 @@
        the 760px breakpoint when the nav stacks. Every sticky element
        that sits below the app bar reads from this token. */
     --appbar-height: 64px;
+    /* The status bar below it; lower on a phone, see appbar.html. */
+    --status-rail-height: 64px;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2259,19 +2261,45 @@ code {
    24px padding-top down to 6px without touching the global rule),
    margin-bottom here, .section--stream-width margin-top, and the
    inline margin-top on the Best-of-Species board in stream.html.
-   If this changes, move all four. */
+   If this changes, move all four.
+
+   The picture is as wide as the blocks below it, unless it would then be too
+   tall: from its top to its lower edge, and what has to stay visible below it
+   (--stream-below), it fits into the window. Whatever belongs to the picture
+   takes the same --stream-width. svh, because the size must not change while
+   a phone hides its address bar. live_picture.html sets --stream-top and
+   --stream-aspect; the values here are for the time before that. They have to
+   be right, or the picture jumps when the page is drawn before the script. */
 .stream-wrapper {
+    --stream-aspect: 1.7778;
+    --stream-top: calc(var(--appbar-height) + var(--status-rail-height) + var(--space-md) + 6px - var(--space-lg));
+    --stream-below: 6px;
+    --stream-room: calc(100svh - var(--stream-top) - var(--stream-below) - var(--tab-space, 0px));
+    /* A phone held sideways has hardly any room: the picture stays usable there. */
+    --stream-width: min(100%, max(var(--stream-least, 14rem), var(--stream-room)) * var(--stream-aspect));
     margin-top: calc(6px - var(--space-lg));
     margin-bottom: 6px;
 }
 
+/* With the row of Home and places below the picture. */
+.stream-wrapper--row {
+    --stream-below: 58px;
+}
+
+/* On the camera page picture and map are seen together: a tap on the map shows
+   at once what it does. */
+.camera-page {
+    --stream-least: 11rem;
+    --map-most: max(12rem, 38svh);
+}
+
+.camera-page .stream-wrapper {
+    --stream-room: 33svh;
+}
+
 .stream-container {
     position: relative;
-    /* Desktop ceiling so a 4:3 source (75% height/width) can't dominate
-       the viewport. --content-max-width is the shared reading frame when
-       a skin defines it; the literal fallback keeps the stream bounded
-       even where that var is unset. */
-    max-width: var(--content-max-width, 880px);
+    width: var(--stream-width);
     margin: 0 auto;
     border-radius: var(--radius-xl);
     overflow: hidden;
@@ -2279,10 +2307,8 @@ code {
     background: #000;
 }
 
-/* Section variant that aligns its content with the Live stream's
-   reading frame. Used by the Today's Visitors / Best of Species
-   block under the stream so the boards line up vertically with
-   the video container above. */
+/* Section variant for the blocks under the Live picture (Today's
+   Visitors, Best of Species). */
 .section--stream-width {
     max-width: var(--content-max-width);
     margin-left: auto;
@@ -2309,16 +2335,7 @@ code {
 
 .stream-embed {
     position: relative;
-    /* aspect-ratio keeps the frame matched to the source (16:9 until
-       stream.html's probe pins --stream-aspect to the real ratio);
-       max-height caps how tall a non-16:9 source (4:3 → 75% of width)
-       may grow, and the browser shrinks width to honour it, centring
-       the frame. width:auto + margin:auto give the side-centring. */
-    width: auto;
-    max-width: 100%;
-    aspect-ratio: var(--stream-aspect, 1.7778);
-    max-height: 70vh;
-    margin-inline: auto;
+    aspect-ratio: var(--stream-aspect);
 }
 
 .stream-embed__frame,
@@ -2329,6 +2346,16 @@ code {
     height: 100%;
     border: 0;
     z-index: 1;
+}
+
+/* One pixel over each edge. The video is scaled to whole pixels, so its shape is
+   not quite that of the box, and a black line would stay at two edges. */
+.stream-embed .stream-embed__frame,
+.stream-embed .stream-embed__fallback {
+    inset: -1px;
+    width: calc(100% + 2px);
+    max-width: none;
+    height: calc(100% + 2px);
 }
 
 .stream-embed__loading-static {
@@ -6613,6 +6640,15 @@ body {
     bottom: calc(100% + 6px);
 }
 
+/* On a phone the photo above the rail is lower than the full menu. */
+@media (max-width: 760px) {
+    .wm-bird-editor__menu .wm-toolbox__dropdown {
+        max-height: 300px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}
+
 .wm-bird-editor__draw-hint {
     min-width: 11rem;
     color: var(--color-text-muted);
@@ -8547,6 +8583,43 @@ button.wm-bird-editor__box-label-name,
 
     .wm-tile .wm-toolbox__dropdown {
         width: calc(100cqi - 8px);
+    }
+}
+
+/* Four buttons with Play clip. Narrow photos drop View details, because
+   tapping the photo opens the same view. */
+.obs-filmstrip__media {
+    container: photo-tile / inline-size;
+}
+
+.obs-filmstrip__media:has(.wm-toolbox__dropdown--open) {
+    z-index: 2;
+}
+
+@container photo-tile (max-width: 187px) {
+    .wm-toolbox:has(.wm-toolbox__play-clip) .wm-toolbox__details {
+        display: none;
+    }
+}
+
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+    @container photo-tile (max-width: 227px) {
+        .wm-toolbox:has(.wm-toolbox__play-clip) .wm-toolbox__details {
+            display: none;
+        }
+    }
+}
+
+/* Touch has no hover: one press has to start the clip. */
+@media (hover: none) {
+    .wm-toolbox:has(.wm-toolbox__play-clip) {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+    }
+
+    .wm-tile:has(.wm-toolbox__play-clip) > .wm-tile__body {
+        padding-bottom: 72px;
     }
 }
 

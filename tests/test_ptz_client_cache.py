@@ -128,6 +128,8 @@ def test_error_evicts_client_and_next_command_rebuilds():
     with (
         patch("core.ptz_core.get_camera_storage", return_value=_storage_for(_CAM)),
         patch("core.ptz_core.PtzClient", side_effect=[bad, good]) as ctor,
+        # The repetition of the lost Stop would be the next command.
+        patch("core.ptz_core.stop_until_confirmed"),
     ):
         with pytest.raises(RuntimeError):
             ptz_core.stop(0)

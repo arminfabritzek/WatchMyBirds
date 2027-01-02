@@ -6,15 +6,39 @@ Implements tar.gz streaming without local archive file.
 import logging
 import sqlite3
 import tarfile
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from io import BytesIO
 from pathlib import Path
 
 from utils.db import _get_db_path as get_db_path
-from utils.path_manager import get_path_manager
+from utils.path_manager import PathManager, get_path_manager
 from utils.settings import get_settings_path
 
 logger = logging.getLogger(__name__)
+
+
+def ptz_map_files(pm: PathManager) -> Iterator[tuple[Path, str]]:
+    """Files of the maps of all saved cameras, with their path in the archive. The
+    folder of a deleted camera stays on the station, but nobody expects it here."""
+    from core.ptz_map_setup import has_setup, setup_files
+    from utils.camera_storage import get_camera_storage
+
+    # A damaged cameras.yaml must not keep the photos out of the backup: whatever
+    # fails here would end the archive that is being written.
+    try:
+        keys = sorted(get_camera_storage().ptz_map_keys())
+    except Exception:  # noqa: BLE001 - the rest of the backup matters more
+        logger.warning("Backup without camera maps: cameras unreadable", exc_info=True)
+        return
+    for key in keys:
+        try:
+            setup_dir = pm.get_ptz_map_setup_dir(key)
+            files = list(setup_files(setup_dir)) if has_setup(setup_dir) else []
+        except Exception:  # noqa: BLE001 - as above
+            logger.warning("Backup without one camera map", exc_info=True)
+            continue
+        for path, name in files:
+            yield path, f"ptz_map/{setup_dir.parent.name}/setup/{name}"
 
 
 def get_backup_stats() -> dict:
@@ -32,7 +56,8 @@ def get_backup_stats() -> dict:
             "derivatives_size_bytes": int,
             "derivatives_size_mb": float,
             "settings_exists": bool,
-            "settings_size_bytes": int
+            "settings_size_bytes": int,
+            "ptz_map_size_bytes": int
         }
     """
     pm = get_path_manager()
@@ -47,6 +72,7 @@ def get_backup_stats() -> dict:
         "derivatives_size_mb": 0.0,
         "settings_exists": False,
         "settings_size_bytes": 0,
+        "ptz_map_size_bytes": 0,
     }
 
     try:
@@ -89,6 +115,13 @@ def get_backup_stats() -> dict:
     except Exception as e:
         logger.warning(f"Could not check settings: {e}")
 
+    try:
+        stats["ptz_map_size_bytes"] = sum(
+            path.stat().st_size for path, _ in ptz_map_files(pm)
+        )
+    except Exception as e:
+        logger.warning(f"Could not scan camera maps: {e}")
+
     return stats
 
 
@@ -130,6 +163,7 @@ def stream_backup_archive(
     include_originals: bool = True,
     include_derivatives: bool = False,
     include_settings: bool = True,
+    include_ptz_map: bool = True,
 ) -> Generator[bytes, None, None]:
     """
     Streams a tar.gz backup archive.
@@ -142,6 +176,7 @@ def stream_backup_archive(
         include_originals: Include originals/ folder
         include_derivatives: Include derivatives/ folder
         include_settings: Include settings.yaml
+        include_ptz_map: Include camera maps (without visits and work files)
 
     Yields:
         bytes: Chunks of the tar.gz archive
@@ -176,6 +211,16 @@ def stream_backup_archive(
                     tar.add(str(settings_path), arcname="settings.yaml")
                     logger.debug("Added settings.yaml to archive")
 
+                    buffer.seek(0)
+                    data = buffer.read()
+                    if data:
+                        yield data
+                    buffer.seek(0)
+                    buffer.truncate(0)
+
+            if include_ptz_map:
+                for filepath, arcname in ptz_map_files(pm):
+                    tar.add(str(filepath), arcname=arcname)
                     buffer.seek(0)
                     data = buffer.read()
                     if data:

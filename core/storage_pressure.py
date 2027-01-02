@@ -14,6 +14,8 @@ from config import photo_rule_number
 from core.deletion_plan import DEFAULT_SETTINGS, deletion_preview
 from core.retention_core import activation_date, reclaim_space, settings_for_plan
 from core.storage_budget import recovery_headroom_bytes
+from core.technical_storage import free_space_from_visit_pictures
+from core.visit_clips import free_space_from_clips
 from utils.db import closing_connection
 from utils.path_manager import PathManager
 from utils.settings import load_settings_yaml
@@ -116,6 +118,17 @@ class StoragePressure:
         try:
             settings = self._settings()
             with closing_connection() as conn:
+                # Visit pictures and clips are extras with their own limit; every
+                # bird photo comes first, also where automatic deletion is off.
+                free_space_from_visit_pictures(
+                    self.paths, target_bytes=target_bytes, free_bytes=self._free_bytes
+                )
+                free_space_from_clips(
+                    conn,
+                    self.paths,
+                    target_bytes=target_bytes,
+                    free_bytes=self._free_bytes,
+                )
                 if activation_date(settings) is not None:
                     result = reclaim_space(
                         conn,

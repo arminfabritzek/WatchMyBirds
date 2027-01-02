@@ -48,6 +48,13 @@
         </span>
 
         <div class="wm-bird-editor__actions">
+            {% if det.clip %}
+            {# Only after login, whatever the photo itself allows. #}
+            <button type="button" class="btn btn--secondary btn--sm"
+                data-action="play-clip" data-clip-id="{{ det.clip.clip_id }}" aria-pressed="false"
+                title="{{ 'Play the video of this visit' if session.get('authenticated') else 'Login required to play the clip' }}"
+                {% if session.get('authenticated') %}data-clip-url="{{ det.clip.url }}" data-clip-codec="{{ det.clip.codec }}"{% else %}aria-disabled="true" data-login-required="true"{% endif %}>▶&#xFE0E; Play clip</button>
+            {% endif %}
             <button type="button" class="btn btn--primary btn--sm"
                 data-editor-action="restore" aria-label="Restore bird" hidden
                 title="Restore this dismissed bird; species and box assessments stay unchanged">
@@ -159,6 +166,14 @@
                         {% if not can_moderate %}aria-disabled="true" data-login-required="true"{% endif %}>
                         🗑 <span>Move to Trash</span>
                     </button>
+                    {% if det.clip %}
+                    <button type="button" class="wm-toolbox__item wm-toolbox__item--danger"
+                        data-action="delete-clip" data-clip-id="{{ det.clip.clip_id }}"
+                        role="menuitem" aria-label="Delete clip" title="Delete the video of this visit; the photos stay"
+                        {% if not session.get('authenticated') %}aria-disabled="true" data-login-required="true"{% endif %}>
+                        🗑 <span>Delete clip</span>
+                    </button>
+                    {% endif %}
                     <button type="button" class="wm-toolbox__item wm-toolbox__item--danger"
                         data-editor-action="retract" role="menuitem" hidden
                         aria-label="Retract manually added bird"

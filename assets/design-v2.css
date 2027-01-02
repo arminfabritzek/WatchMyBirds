@@ -222,6 +222,173 @@
     .phone-tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
     .phone-tabs :is([aria-current],[aria-expanded=true]) { background: var(--color-primary-light); text-decoration: underline; text-underline-offset: 3px; }
     .sticky-action-footer, .wm-batch-footer, .fixed-bottom { bottom: var(--tab-space); }
+    /* The filled button is where the camera is; a wandering stripe is where it goes. */
+    .camera-row { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; width: var(--stream-width); min-height: 56px; margin-inline: auto; padding-block: 6px; }
+    .camera-row[hidden], .camera-row .btn[hidden] { display: none; }
+    .camera-row .btn { flex: none; min-width: 44px; height: 44px; min-height: 44px; padding: 0 1rem; font-weight: 650; }
+    .camera-row__places { display: flex; align-items: center; gap: .5rem; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .camera-row__label { flex: none; padding-inline: .25rem; color: var(--color-text-muted); }
+    .camera-row__button > span:not([aria-hidden]) { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .camera-row__button:focus-visible { outline-offset: -4px; }
+    .camera-row__button[aria-current]:is(*,:hover) { color: var(--action-ink); background: var(--action); border-color: var(--action); }
+    .camera-row__button[aria-current] > span:not([aria-hidden]) { text-decoration: underline 2px; text-underline-offset: .25em; }
+    .camera-row__button[data-going]:is(*,:hover) {
+        box-shadow: inset 0 0 0 1px var(--action);
+        background: repeating-linear-gradient(115deg, var(--color-primary-light) 0 12px, var(--color-surface) 12px 24px) 0 0 / 200% 100%;
+        animation: camera-row-going 1.2s linear infinite;
+    }
+    @keyframes camera-row-going { to { background-position: 26.5px 0; } }
+    @media (prefers-reduced-motion: reduce) { .camera-row__button[data-going] { animation: none; } }
+    .camera-row__map { flex: none; display: inline-flex; align-items: center; gap: .25rem; min-height: 44px; margin-left: auto; padding-inline: .25rem; color: var(--action); font-weight: 650; text-decoration: none; white-space: nowrap; }
+    .camera-row__map:hover { text-decoration: underline; }
+    @media (max-width: 40rem) {
+        /* The whole row moves under the thumb; Home and Stop stay in sight. */
+        .camera-row { overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 7rem 5rem; }
+        .camera-row__places { display: contents; }
+        .camera-row :is(.camera-row__home,.camera-row__stop) { position: sticky; z-index: 1; box-shadow: 0 0 0 6px var(--color-bg); }
+        .camera-row__home { left: 0; }
+        .camera-row__stop { right: 0; }
+    }
+    .camera-page__more { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+    .camera-page__more .btn { min-height: 44px; }
+    .camera-map { border: 1px solid var(--color-border); border-radius: var(--radius-xl); background: var(--color-surface); overflow: hidden; }
+    .camera-map__head {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        min-height: 44px;
+        padding: .25rem .75rem;
+    }
+    details > .camera-map__head::before { content: "▸" / ""; color: var(--action); }
+    .camera-map[open] .camera-map__head::before { content: "▾" / ""; }
+    .camera-map__head::-webkit-details-marker { display: none; }
+    .camera-map__title { margin: 0; font-size: 1.15rem; }
+    .camera-map__state { margin-left: auto; color: var(--color-text-muted); font-size: .9rem; text-align: right; }
+    .camera-map__state[data-state=known]::before { content: "● " / ""; color: var(--action); }
+    .camera-map__state[data-state=estimated]::before { content: "◌ " / ""; }
+    .camera-map__picture { position: relative; overflow: hidden; background: #000; }
+    .camera-page #cameraMapPicture { width: min(100%, var(--map-most) * var(--map-aspect)); margin-inline: auto; }
+    .camera-map__picture :is(img,svg) { position: absolute; inset: 0; width: 100%; height: 100%; }
+    /* Two strokes: the dark one keeps the frame visible on snow and sky. */
+    .camera-map__frame, .camera-map__frame-edge { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+    .camera-map__frame { stroke: #fff; stroke-width: 2.5px; }
+    .camera-map__frame-edge { stroke: #000c; stroke-width: 5px; }
+    .camera-map__frame[data-state=estimated] { stroke-dasharray: 7 6; }
+    .camera-map__picture { cursor: crosshair; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+    .camera-map__picture:focus-visible { outline-offset: -3px; }
+    .camera-map__target {
+        position: absolute;
+        width: 26px;
+        height: 26px;
+        margin: -13px 0 0 -13px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px #000c, inset 0 0 0 1.5px #000c;
+        background: radial-gradient(circle, #fff 0 2.5px, #000c 2.5px 4px, transparent 4px);
+        pointer-events: none;
+    }
+    .camera-map__foot { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; }
+    .camera-map__foot .btn { min-width: 44px; min-height: 44px; }
+    .camera-map__message { flex: 1; min-width: 0; font-size: .95rem; }
+    .camera-map__picture.is-drawing { touch-action: none; }
+    .camera-map__place {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        margin: -5px 0 0 -5px;
+        border: 2px solid #000c;
+        border-radius: 2px;
+        background: #fff;
+        pointer-events: none;
+    }
+    .camera-map__area { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 1.5px #000c, inset 0 0 0 1.5px #000c; pointer-events: none; }
+    .camera-map__places { border-top: 1px solid var(--color-border); padding: .5rem .75rem .75rem; }
+    .camera-map__patrol { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
+    .camera-map h3 { margin: 0; font-size: 1rem; }
+    .camera-map__patrol .form-check { min-height: 44px; align-items: center; }
+    .camera-map__patrol-text { color: var(--color-text-muted); font-size: .9rem; }
+    .camera-map__waiting { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding-bottom: .5rem; }
+    .camera-map__waiting select { flex: 1 1 12rem; max-width: 20rem; min-height: 44px; font-size: 1rem; }
+    .camera-map__places > small { display: block; padding-bottom: .5rem; }
+    .camera-map__places > small[hidden] { display: none; }
+    .camera-map__list { list-style: none; margin: 0; padding: 0; }
+    .camera-map__list > li { display: flex; align-items: center; gap: .5rem; padding: .4rem 0; border-top: 1px solid var(--color-border); }
+    .camera-map__list > li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .camera-map__facts { color: var(--color-text-muted); font-size: .9rem; }
+    .camera-map__places .btn { min-width: 44px; min-height: 44px; }
+    .camera-map__add, .camera-map__form-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .camera-map__add { padding-top: .5rem; }
+    .camera-map__form { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; padding-top: .75rem; border-top: 1px solid var(--color-border); }
+    .camera-map__form :is(strong,.camera-map__wide) { grid-column: 1 / -1; }
+    .camera-map__form label { display: block; min-width: 0; font-size: .9rem; }
+    .camera-map__form :is(input,select) { width: 100%; min-height: 44px; font-size: 1rem; }
+    .camera-map :is(form,ul,div,span,a)[hidden] { display: none; }
+    .camera-map__filters { padding: .5rem .75rem; }
+    /* One hue on a dimmed picture, brighter means more; the same in both themes. */
+    .camera-map__picture--data, .camera-map__legend {
+        --level-1: #1b64be;
+        --level-2: #338ced;
+        --level-3: #6aabf1;
+        --level-4: #9dc8f7;
+        --level-5: #e6f1fe;
+    }
+    .camera-map__picture--data { cursor: pointer; }
+    .camera-map__picture--data img { filter: grayscale(1) brightness(.4); }
+    .camera-map__picture--data[aria-busy] svg { opacity: .5; }
+    .map-spot { fill: #fff2; }
+    .map-spot--few { fill: url(#mapBirdsHatch); }
+    .map-spot__hatch { fill: #fff8; }
+    .map-spot[data-level="1"] { fill: var(--level-1); }
+    .map-spot[data-level="2"] { fill: var(--level-2); }
+    .map-spot[data-level="3"] { fill: var(--level-3); }
+    .map-spot[data-level="4"] { fill: var(--level-4); }
+    .map-spot[data-level="5"] { fill: var(--level-5); }
+    .map-spot--chosen { fill: none; stroke: #ffd43b; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+    .map-area { fill: none; vector-effect: non-scaling-stroke; stroke: #ffa94d; stroke-width: 2.5px; pointer-events: none; }
+    .map-area--edge { stroke: #000c; stroke-width: 5px; }
+    .map-area--suggestion { stroke-dasharray: 5 4; }
+    .map-area--paused { stroke: #ddd; stroke-dasharray: 2 4; }
+    .map-area__name { position: absolute; transform: translate(-50%,-100%); padding: 0 .35rem; border-radius: 3px; background: #000c; color: #fff; font-size: .8rem; line-height: 1.35; pointer-events: none; }
+    .map-area__photo { width: 56px; height: 56px; object-fit: cover; border-radius: 4px; }
+    .camera-map__list > .map-area__row { flex-wrap: wrap; }
+    .camera-map__list > .map-area__row > div { flex: 1 1 14rem; }
+    .map-area__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-left: auto; }
+    .camera-map__legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 2px; padding: .5rem .75rem 0; color: var(--color-text-muted); font-size: .85rem; }
+    .camera-map__legend span { display: inline-flex; align-items: center; gap: .35rem; }
+    .camera-map__legend span:first-child { margin-right: .75rem; }
+    .camera-map__legend span:has(:is([data-level=few],[data-level=never])) { margin-left: .75rem; }
+    .camera-map__legend i { width: 18px; height: 14px; border-radius: 2px; background: #565656; }
+    .camera-map__legend i[data-level="1"] { background: var(--level-1); }
+    .camera-map__legend i[data-level="2"] { background: var(--level-2); }
+    .camera-map__legend i[data-level="3"] { background: var(--level-3); }
+    .camera-map__legend i[data-level="4"] { background: var(--level-4); }
+    .camera-map__legend i[data-level="5"] { background: var(--level-5); }
+    .camera-map__legend i[data-level=never] { background: #222; outline: 1px solid var(--color-border); outline-offset: -1px; }
+    .camera-map__legend i[data-level=few] { background: repeating-linear-gradient(135deg,#444 0 3px,#bbb 3px 5px); }
+    .camera-map__notes { margin: 0; padding: 0 .75rem .75rem; }
+    .map-build { max-width: 60rem; }
+    .map-build h2 { font-size: 1.1rem; margin: 1rem 0 .5rem; }
+    .map-build li { margin-bottom: .35rem; }
+    .map-build summary { min-height: 44px; display: flex; align-items: center; font-weight: 650; cursor: pointer; }
+    .map-build summary::before { content: "▸" / ""; margin-right: .5rem; color: var(--action); }
+    .map-build details[open] > summary::before { content: "▾" / ""; }
+    .map-build summary::-webkit-details-marker { display: none; }
+    .map-build__view { margin: 0 0 1rem; max-width: 40rem; }
+    .map-build__view img { display: block; width: 100%; height: auto; border-radius: var(--radius-md); background: #000; }
+    .map-build__view figcaption { color: var(--color-text-muted); font-size: .9rem; }
+    .map-build__compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 1rem; }
+    .map-build__arrows { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+    .map-build__arrows .btn { width: 48px; min-height: 48px; padding: 0; justify-content: center; touch-action: none; user-select: none; }
+    .map-build__message { min-height: 1.5em; margin: .25rem 0 0; }
+    .map-build__actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
+    .map-build__actions .btn { min-height: 44px; }
+    .map-learned { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+    .map-learned img { display: block; width: 100%; height: auto; border-radius: var(--radius-md); }
+    .map-learned .btn { min-height: 44px; margin-top: .25rem; }
+    .map-build__now { font-size: 1.1rem; margin-bottom: .5rem; }
+    .map-build__bar { width: 100%; height: 1rem; accent-color: var(--action); }
+    .map-build__steps li[data-status=pending] { color: var(--color-text-muted); }
+    .map-build__steps li[data-status=running] { font-weight: 650; }
     .btn--primary, .btn--accent, .btn-primary, .page-item.active .page-link {
         color: var(--action-ink);
         background: var(--action);
@@ -302,7 +469,34 @@
     .photo-snap::before { content: "← Previous"; }
     .photo-snap::after { content: "Next →"; }
     .photo-snap::before, .photo-snap::after { color: var(--action); font-weight: 650; }
-    .gallery-modal:has(.is-editing,.wm-image-viewer--zoomed) .photo-snap { overflow: hidden; }
+    .gallery-modal:has(.is-editing,.wm-image-viewer--zoomed,.wm-clip-player) .photo-snap { overflow: hidden; }
+    /* Visit clips: marker on the photo, player over the photo. */
+    .wm-tile__clip {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        padding: 4px 8px;
+        border-radius: var(--radius-full);
+        background: rgba(0,0,0,.68);
+        color: #fff;
+        font-size: var(--font-size-xs);
+        font-weight: 700;
+        line-height: 1.2;
+        pointer-events: none;
+    }
+    .wm-tile:has(.wm-tile__select) .wm-tile__clip { left: 40px; }
+    .wm-clip-player {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        display: grid;
+        place-items: center;
+        background: #000;
+    }
+    .wm-clip-player video { width: 100%; height: 100%; object-fit: contain; }
+    /* The player's layer stays below the open menu. */
+    .is-playing-clip .wm-image-viewer { isolation: isolate; }
+    .wm-clip-player__note { padding: var(--space-sm); color: #fff; text-align: center; }
     .photo-position { font-size: .75rem; white-space: nowrap; padding: 0 .25rem; }
     /* Learning from favorites: status on Favorites, switch announcement. */
     .favorites-learning p, .photo-choice-notice p { margin: 0 0 var(--space-sm); }

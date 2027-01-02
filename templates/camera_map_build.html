@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Camera map setup - WatchMyBirds{% endblock %}
+{% block head %}
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+<script defer src="/assets/vendor/htmx/2.0.11/htmx.min.js?v={{ asset_version }}"></script>
+{% endblock %}
+{% set job = build.job %}
+{% set state = job.state if job else 'none' %}
+{% set active = state in ('running', 'pausing', 'stopping') %}
+{% set waiting = state in ('paused', 'failed') %}
+
+{% macro action(name, label, look='secondary', confirm='', night=False, over=False) %}
+<form method="post" action="/camera-map/{{ name }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    {% if night %}<input type="hidden" name="night" value="1">{% endif %}
+    {% if over %}<input type="hidden" name="start_over" value="1">{% endif %}
+    <button class="btn btn--{{ look }}" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro arrow(axis, dir, sign, label) %}
+<button type="button" class="btn btn--secondary" data-axis="{{ axis }}" data-dir="{{ dir }}" aria-label="{{ label }}" title="{{ label }}">{{ sign }}</button>
+{% endmacro %}
+
+{% macro view(arrows) %}
+<figure class="map-build__view">
+    <img id="mapBuildView" src="/camera-map/view.jpg" alt="What the camera sees now" width="960" height="540">
+    <figcaption>What the camera sees now</figcaption>
+    {% if arrows and build.camera_id is not none %}
+    <div class="map-build__arrows" id="mapBuildArrows" data-camera="{{ build.camera_id }}" role="group" aria-label="Turn the camera">
+        {{ arrow('pan', -1, '◀', 'Turn left') }}
+        {{ arrow('tilt', 1, '▲', 'Turn up') }}
+        {{ arrow('tilt', -1, '▼', 'Turn down') }}
+        {{ arrow('pan', 1, '▶', 'Turn right') }}
+        {{ arrow('zoom', 1, '+', 'Zoom in') }}
+        {{ arrow('zoom', -1, '−', 'Zoom out') }}
+    </div>
+    <p class="map-build__message" id="mapBuildMessage" role="status"></p>
+    {% endif %}
+</figure>
+{% endmacro %}
+
+{% block content %}
+<div class="page__header">
+    <h1 class="page__title">Camera map setup</h1>
+    {% if build.map %}<a class="btn btn--secondary" href="/camera-map">Camera map</a>{% endif %}
+    <a class="btn btn--secondary" href="/settings">Settings</a>
+</div>
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<div class="alert alert-{{ category }}" role="alert">{{ message }}</div>
+{% endfor %}
+
+<div class="map-build">
+{% if build.no_camera %}
+    <p>A camera map needs a camera that can be turned over the network (ONVIF PTZ). None is set up here.
+        Add it under <a href="/settings">Settings → Camera</a>, with its user name and password.</p>
+{% elif not build.available %}
+    <p>The part of WatchMyBirds that makes the map is not installed here. Update WatchMyBirds to use it.</p>
+{% elif active %}
+    {% include 'partials/camera_map_build.html' %}
+    <div class="map-build__actions">
+        {{ action('pause', 'Pause') }}
+        {{ action('stop', 'Stop camera now', 'danger') }}
+    </div>
+    <p class="text-muted"><strong>Pause</strong> first brings the camera back to its start view, up to 3 minutes.
+        <strong>Stop camera now</strong> halts it where it is. Both keep everything measured so far.</p>
+    {{ view(False) }}
+{% elif waiting %}
+    <div class="alert alert-warning" role="status">
+        <strong>{{ job.title }}</strong>
+        <p class="mb-0">{{ job.help }}</p>
+    </div>
+    <div class="map-build__compare">
+        {{ view(True) }}
+        <figure class="map-build__view">
+            <img src="/camera-map/start.jpg?v={{ job.changed_at|int }}" alt="Start picture of the setup" width="960" height="540">
+            <figcaption>Start picture</figcaption>
+        </figure>
+    </div>
+    <div class="map-build__actions">
+        {% if 'continue' in job.actions %}{{ action('continue', 'Continue', 'primary') }}{% endif %}
+        {% if 'try_again' in job.actions %}{{ action('continue', 'Try again', 'primary') }}{% endif %}
+        {% if 'use_view' in job.actions %}{{ action('use_view', 'Use this view', 'primary') }}{% endif %}
+        {{ action('zoom' if job.kind == 'zoom' else 'start', 'Start over from this view', over=True, confirm='Start over? Everything measured in this setup is lost.') }}
+        {{ action('discard', 'Discard this setup', 'outline-danger', 'Discard this setup? Everything measured in it is lost.' ~ (' Your current map stays.' if build.map else '')) }}
+    </div>
+    <p class="text-muted">Step {{ job.step_number or job.steps|length }} of {{ job.steps|length }} · {{ job.left_text }} left</p>
+{% else %}
+    {% if state == 'done' %}
+    <div class="alert alert-success" role="status">
+        <strong>The camera map is ready.</strong>
+        <p class="mb-0">It is on the <a href="/camera-map">camera page</a>. Tap it to turn the camera, and save the places you want to watch.</p>
+        {% if job.zoom_text %}<p class="mb-0">{{ job.zoom_text }}</p>{% endif %}
+    </div>
+    {% if job.zoom_text and job.has_zoom %}
+    <div class="map-build__actions">{{ action('zoom', 'Measure the zoom again') }}</div>
+    {% endif %}
+    {% elif state == 'refused' %}
+    <div class="alert alert-warning" role="alert">
+        <strong>{{ job.title }}</strong>
+        <p class="mb-0">{{ job.help }}</p>
+        <p class="mb-0">Nothing was changed. The camera may have zoomed out.</p>
+    </div>
+    {% endif %}
+    {% if state != 'done' and build.zoom_text %}
+    <p>{{ build.zoom_text }}</p>
+    <div class="map-build__actions">{{ action('zoom', 'Measure the zoom again') }}</div>
+    {% endif %}
+    <details class="map-build__new"{% if state != 'done' %} open{% endif %}>
+    <summary>{{ 'Create a new map' if build.map else 'Create the camera map' }}</summary>
+    <p>The map is one wide picture of everything your camera can see. It shows where the camera looks,
+        and a tap on it turns the camera there.</p>
+    <h2>What happens</h2>
+    <ul>
+        <li>The camera turns by itself in all directions and takes pictures, for <strong>about 1 hour</strong> (40 to 80 minutes).</li>
+        <li>Meanwhile you cannot move the camera, and following birds and the patrol rest. Bird photos are taken only while it stands still.</li>
+        <li>You can close this page. The setup goes on, also after a restart of WatchMyBirds.</li>
+        <li>You can pause or stop at any time and continue later.</li>
+        {% if build.map %}
+        <li>Your current map stays in use until the new one is ready.{% if build.map.places %} Its {{ build.map.places }} saved place{{ '' if build.map.places == 1 else 's' }} belong to it: save them again on the new map.{% endif %}</li>
+        {% endif %}
+    </ul>
+    <h2>Before you start</h2>
+    <ol>
+        <li>Choose dry, calm weather with at least 2 hours of daylight left.</li>
+        <li>Turn the camera with the arrows to a good start view. It finds its way by this <strong>wide view</strong>.
+            Trees, a house, a fence or a feeder should be in it, not only sky or lawn.</li>
+        <li>Zoom out completely.</li>
+        <li>Do not use the camera's own app until the map is ready.</li>
+    </ol>
+    {{ view(True) }}
+    <div class="map-build__actions">
+        {{ action('start', 'Start from this view', 'primary') }}
+        {% if state == 'refused' and job.reason == 'night_view' %}{{ action('start', 'Start anyway', night=True) }}{% endif %}
+    </div>
+    <p class="text-muted">First WatchMyBirds checks whether your camera can do everything the map needs. That takes about 2 minutes.</p>
+    </details>
+{% endif %}
+{% if learning %}
+    <p><a href="/camera-map/learning">Automatic map improvement</a>: let the map learn new views, such as snow or leaves.</p>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/assets/js/camera_map_build.js?v={{ asset_version }}" defer></script>
+{% endblock %}

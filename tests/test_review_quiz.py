@@ -1181,3 +1181,40 @@ def test_quiz_photo_route_serves_the_crop_or_404(quiz_app):
         assert question["cover"]["photo_url"] == (
             f"/api/review/quiz/photo/{question['cover']['detection_id']}"
         )
+
+
+def test_guests_are_not_asked_about_photos_from_a_false_alarm_area(quiz_app):
+    _seed_station(["Parus_major"], _geo(("Parus_major", 0.9, 0.9)))
+
+    def store(reasons: str) -> None:
+        with db_connection.closing_connection() as conn:
+            conn.execute("UPDATE detections SET decision_reasons = ?", (reasons,))
+            conn.commit()
+
+    def asked(guest: bool) -> bool:
+        with db_connection.closing_connection() as conn:
+            today = datetime.now().date()
+            return bool(quiz.load_quiz_series(conn, today=today, guest=guest))
+
+    store('["FALSE_POSITIVE_REGION"]')
+    assert asked(guest=False) and not asked(guest=True)
+    store("[]")
+    assert asked(guest=True)
+
+
+def test_quiz_route_asks_the_owner_but_no_guest_about_an_area(quiz_app, monkeypatch):
+    _seed_station(["Parus_major"], _geo(("Parus_major", 0.9, 0.9)))
+    _quiz_settings(monkeypatch, logged_in=True, logged_out=True)
+    with db_connection.closing_connection() as conn:
+        conn.execute(
+            "UPDATE detections SET decision_reasons = '[\"FALSE_POSITIVE_REGION\"]'"
+        )
+        conn.commit()
+
+    def question(client) -> dict | None:
+        return client.get("/api/review/quiz/next").get_json()["question"]
+
+    with quiz_app.test_client() as client:
+        assert question(client) is None
+        _login(client)
+        assert question(client) is not None

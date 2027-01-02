@@ -14,6 +14,33 @@ The example photos in the homepage quiz are part of the installation, too.
 External links, such as Wikipedia, GitHub and the Wikimedia Commons credit links
 next to those photos, connect to those sites when opened.
 
+The station does not save bird photos that show people. If the detection model finds a
+person anywhere in a camera frame, the whole frame is discarded, even if a bird
+is in it: no photo, no crop, no database entry and no notification. The model's
+own person threshold decides, and it is set low, so in doubt a frame is
+discarded. A model can still miss someone who is small, far away, partly hidden
+or in the dark. Models without a person class cannot do this; **Settings →
+Detection & AI** says whether the active model recognizes people. The station
+counts how many frames with a bird were discarded for this reason per day and
+shows the number there. It keeps the counts for 90 days and nothing else about
+these frames in its database. The local log `logs/suppressed-<date>.jsonl` records the
+time, score and box position of recognized people, without a picture, and is
+deleted after 14 days. The live
+view, the reference pictures for camera positions and the pictures of the camera
+map, including those of a patrol, are not filtered.
+
+**Visit clips** are off until you switch them on in **Settings → Storage
+Retention**. The station then saves a short video when a bird arrives. Clips have
+no sound: the camera's audio is not even read. While the switch is on, about the
+last 20 seconds of video are kept in memory. A clip is stored only after the
+detection model looked at two pictures per second of it and found no person; if it
+finds one, or if the check fails, the clip is deleted. The check can miss someone
+who is small, far away, partly hidden, in the dark or visible for less than half a
+second. That is why clips can be watched only after login, unlike photos, and why
+each clip has a **Delete clip** action. Clips stay on your station for at most 30
+days, or as long as one of their photos has a star. They are not part of the USB
+backup, reports, messages or training exports.
+
 If you show the quiz to visitors who are not logged in, their answers are stored
 on your station only, with a random name for their browser session instead of
 an address. Their IP address limits, in memory, how many answers one visitor can
@@ -160,6 +187,24 @@ nothing.
 If you do want to share, please don't attach the archive to a public issue —
 it contains your own images. Get in touch without it and we'll arrange a
 private transfer.
+
+## Camera map
+
+The overview picture of a PTZ camera can show neighbouring property. It is
+visible to logged-in users only, is stored in `OUTPUT_DIR/ptz_map/`, and is part
+of backups unless you switch it off. Neither the map, its false-alarm areas nor
+camera positions are part of the heartbeat or of training-data exports. Each
+visit to a place keeps one picture there for at most 14 days, also after you
+replace the map; these pictures are not part of backups.
+
+If you delete a camera in Settings, its map stays in its own folder
+`OUTPUT_DIR/ptz_map/<key>/`. It is no longer used and not part of backups. To
+remove the pictures, delete that folder by hand; the keys of the cameras still in
+use are in `cameras.yaml` (`ptz_map_key`).
+
+Creating a map takes pictures of everything the camera can see. They stay in the
+same folder; the work files are deleted when the map is ready or you discard the
+setup.
 
 ## Where the data lives
 

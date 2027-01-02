@@ -14,6 +14,8 @@ modal_target (str|None): CSS selector for the detail modal (e.g. '#modal-species
 details_href (str|None): Fallback navigation target for details when no modal exists.
 current_species (str|None): Current species key for relabel/change-species flows.
 frame_variant (str): 'overlay' for tiles, 'bar' for modal/action-footers.
+clip (dict|None): Clip of the photo's visit from clip_service; adds Play clip.
+clip_modal_target (str|None): Detail modal that plays it, if not modal_target.
 allow_review_no_bird (bool): Frame-level no-bird action — available on browse surfaces
     and Review-Queue. Records an explicit whole-image answer. Not shown on Trash
     surface or when filename is absent.
@@ -36,7 +38,9 @@ allow_details=true,
 allow_change_species=true,
 allow_correct_bbox=true,
 allow_move_to_trash=true,
-allow_review_no_bird=true
+allow_review_no_bird=true,
+clip=none,
+clip_modal_target=none
 ) %}
 {% set can_open_details = allow_details and (modal_target or details_href) %}
 {# Favorite is meaningless on the Trash surface — a discarded tile cannot be favorited. #}
@@ -105,6 +109,20 @@ allow_review_no_bird=true
         aria-label="View details"
         title="View details">
         ℹ️
+    </button>
+    {% endif %}
+
+    {# ── Play clip, only for photos of a visit that has one ── #}
+    {% if clip and details_is_primary %}
+    <button type="button"
+        class="wm-toolbox__btn wm-toolbox__play-clip{% if not can_moderate %} wm-toolbox__btn--locked{% endif %}"
+        data-action="play-clip" data-clip-id="{{ clip.clip_id }}"
+        {% if can_moderate %}data-clip-url="{{ clip.url }}" data-clip-codec="{{ clip.codec }}"
+        data-modal-target="{{ clip_modal_target or modal_target }}"
+        {% else %}data-login-required="true" aria-disabled="true"{% endif %}
+        aria-label="Play clip"
+        title="{{ 'Play clip' if can_moderate else 'Login required to play the clip' }}">
+        ▶&#xFE0E;
     </button>
     {% endif %}
 
@@ -270,4 +288,9 @@ allow_review_no_bird=true
     </div>
     {% endif %}
 </div>
+{% endmacro %}
+
+{# Shows on the photo that its visit has a clip. Not a control. #}
+{% macro clip_marker(clip) %}
+{% if clip %}<span class="wm-tile__clip" data-clip-id="{{ clip.clip_id }}" title="This visit has a clip">▶&#xFE0E; {{ clip.length }}</span>{% endif %}
 {% endmacro %}

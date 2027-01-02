@@ -86,6 +86,9 @@ jobs:
             fi
           fi
           echo "target=${TARGET_VER}" >> "$GITHUB_OUTPUT"
+          # Nothing is committed here: main takes only pull requests, so the release
+          # pull request itself carries the final version and notes.
+          bash app_code/scripts/release_is_final.sh "$TARGET_VER" app_code
           python3 app_code/scripts/prepare_release_changelog.py \
             "$TARGET_VER" app_code release_changes.md
 
@@ -435,40 +438,6 @@ jobs:
           gh release edit "$TAG" \
             --repo "${{ github.repository }}" \
             --notes-file updated_notes.md
-
-      - name: Set APP_VERSION to Released Version
-        run: |
-          set -euo pipefail
-          cd app_code
-          RELEASED="${{ steps.version.outputs.target }}"
-          RELEASE_DATE="${{ steps.builddate.outputs.date_short }}"
-          echo "$RELEASED" > APP_VERSION
-          python3 scripts/finalize_changelog.py "$RELEASED" "$RELEASE_DATE" CHANGELOG.md
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add APP_VERSION CHANGELOG.md
-
-          if git diff --cached --quiet -- APP_VERSION CHANGELOG.md; then
-            echo "Release metadata already finalized, nothing to commit."
-            exit 0
-          fi
-
-          git commit -m "chore: finalize release ${RELEASED} [skip ci]" \
-            --only -- APP_VERSION CHANGELOG.md
-
-          # Fail safely if main moved and the release notes changed concurrently.
-          for attempt in 1 2 3 4 5; do
-            if git push origin HEAD:main; then
-              break
-            fi
-            if [ "$attempt" -eq 5 ]; then
-              echo "push of APP_VERSION bump failed after 5 attempts" >&2
-              exit 1
-            fi
-            echo "push rejected (attempt ${attempt}/5); rebasing onto origin/main and retrying..."
-            git fetch origin main
-            git rebase origin/main
-          done
 
       - name: Cleanup old releases (keep last 5)
         env:

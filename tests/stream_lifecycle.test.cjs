@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-const template = fs.readFileSync(path.join(__dirname, '../templates/stream.html'), 'utf8');
+const template = fs.readFileSync(path.join(__dirname, '../templates/partials/live_picture.html'), 'utf8');
 // Plain index scanning, not a tag regexp: this only has to split a known
 // local template, and every regexp shape trips CodeQL's bad-tag-filter rule.
 function extractScripts(html) {
@@ -46,15 +46,20 @@ function setup(relay = true) {
     }
     const embed = element();
     const container = element();
-    container.parentElement = {clientWidth: 1200};
+    container.getBoundingClientRect = () => ({top: 100});
+    const wrapper = element();
+    wrapper.style.getPropertyValue = key => wrapper.style[key] || '';
     const timers = new Map();
     let sequence = 0;
     const documentEvents = {};
     const windowEvents = {};
     const document = {hidden: false, fullscreenElement: null, getElementById: id => elements[id],
-        querySelector: selector => selector === '.stream-embed' ? embed : container,
+        body: {}, querySelector: selector => ({'.stream-embed': embed, '.stream-wrapper': wrapper})[selector] || container,
         addEventListener: (name, cb) => documentEvents[name] = cb};
-    const window = {location: {hostname: 'camera.local'}, innerHeight: 1000,
+    const stored = {};
+    const window = {location: {hostname: 'camera.local'}, scrollY: 20,
+        localStorage: {getItem: key => stored[key] ?? null, setItem: (key, value) => { stored[key] = value; }},
+        requestAnimationFrame: cb => cb(),
         addEventListener: (name, cb) => windowEvents[name] = cb,
         setInterval: () => ++sequence, clearInterval() {}};
     const probes = [];
@@ -62,13 +67,13 @@ function setup(relay = true) {
         setTimeout: cb => { timers.set(++sequence, cb); return sequence; },
         clearTimeout: id => timers.delete(id),
         fetch: async () => ({ok: true, json: async () => ({healthy: true})}),
-        getComputedStyle: () => ({maxWidth: '1200px'}),
+        ResizeObserver: class { observe() {} },
         Image: function () { probes.push(this); }};
     const source = scripts.find(script => script.includes('function reconnectStream'))
         .replace(/{% if stream_source_mode[\s\S]*?%}([\s\S]*?){% else %}([\s\S]*?){% endif %}/,
             (_, yes, no) => relay ? yes : no);
     vm.runInNewContext(source, context);
-    return {elements, windowEvents, documentEvents, document, probes, embed, context,
+    return {elements, windowEvents, documentEvents, document, probes, wrapper, stored, context,
         flush() { const pending = [...timers.values()]; timers.clear(); pending.forEach(cb => cb()); }};
 }
 
@@ -162,26 +167,46 @@ test('MJPEG overlay waits for an image and reconnect is cancelled on pagehide', 
     assert.equal(fallback.src, source);
 });
 
+const sizing = scripts.find(script => script.includes('function placeStreamPane'));
+
 test('snapshot sets a 4:3 aspect ratio even when MJPEG never loads', () => {
     const state = setup();
-    vm.runInNewContext(scripts.find(script => script.includes('function resizeStreamPane')), state.context);
+    vm.runInNewContext(sizing, state.context);
     assert.match(state.probes[0].src, /^\/api\/snapshot\?aspect_probe=/);
     Object.assign(state.probes[0], {naturalWidth: 640, naturalHeight: 480});
     state.probes[0].onload();
-    assert.equal(state.embed.style['--stream-aspect'], String(4 / 3));
+    assert.equal(state.wrapper.style['--stream-aspect'], String(4 / 3));
+    assert.equal(state.wrapper.style['--stream-top'], '120px', 'its place on the page, not on the screen');
 });
 
-test('aspect probe retries once when the snapshot endpoint has no frame yet', () => {
+test('the format is asked for until the first frame exists', () => {
     const state = setup();
-    vm.runInNewContext(scripts.find(script => script.includes('function resizeStreamPane')), state.context);
-    assert.equal(state.probes.length, 1);
-    state.probes[0].onerror();
+    vm.runInNewContext(sizing, state.context);
+    for (let tries = 1; tries < 6; tries++) {
+        assert.equal(state.probes.length, tries);
+        state.probes[tries - 1].onerror();
+        state.flush();
+    }
+    Object.assign(state.probes[5], {naturalWidth: 640, naturalHeight: 480});
+    state.probes[5].onload();
+    assert.equal(state.wrapper.style['--stream-aspect'], String(4 / 3));
+    state.probes[5].onerror();
     state.flush();
-    assert.equal(state.probes.length, 2, 'a 503 must schedule exactly one retry');
-    Object.assign(state.probes[1], {naturalWidth: 640, naturalHeight: 480});
-    state.probes[1].onload();
-    assert.equal(state.embed.style['--stream-aspect'], String(4 / 3));
-    state.probes[1].onerror();
-    state.flush();
-    assert.equal(state.probes.length, 2, 'no further probe once an aspect is known');
+    assert.equal(state.probes.length, 6, 'no further probe once an aspect is known');
+});
+
+test('a format the server knows is not asked for again', () => {
+    const state = setup();
+    state.wrapper.style['--stream-aspect'] = '1.3333';
+    vm.runInNewContext(sizing, state.context);
+    assert.equal(state.probes.length, 0);
+    assert.equal(state.wrapper.style['--stream-aspect'], '1.3333');
+});
+
+test('without a frame the page opens with the last known format', () => {
+    const state = setup();
+    state.stored['wmb.streamAspect'] = '1.3333';
+    vm.runInNewContext(sizing, state.context);
+    assert.equal(state.wrapper.style['--stream-aspect'], '1.3333');
+    assert.equal(state.probes.length, 1, 'and still asks');
 });

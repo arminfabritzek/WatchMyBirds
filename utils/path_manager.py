@@ -13,6 +13,9 @@ from pathlib import Path
 #     └── optimized/
 #         └── YYYY-MM-DD/
 #             └── filename
+# └── clips/
+#     └── YYYY-MM-DD/
+#         └── filename
 
 
 class PathManager:
@@ -24,6 +27,8 @@ class PathManager:
         self.optimized_dir = self.derivatives_dir / "optimized"
         self.ptz_snapshots_dir = self.derivatives_dir / "ptz_snapshots"
         self.visual_ptz_dir = self.derivatives_dir / "visual_ptz"
+        # Outside derivatives/: a clip cannot be made again from an original.
+        self.clips_dir = self.base_dir / "clips"
         # Backup directory
         self.backup_dir = self.base_dir / "backup"
 
@@ -61,6 +66,33 @@ class PathManager:
         debug_dir = self.visual_ptz_dir / f"cam{int(camera_id)}" / "debug"
         debug_dir.mkdir(parents=True, exist_ok=True)
         return debug_dir
+
+    def get_ptz_map_root(self) -> Path:
+        """Camera maps of ``image-guided-ptz``: one folder per camera key."""
+        return self.base_dir / "ptz_map"
+
+    def get_ptz_map_camera_dir(self, camera_key: str) -> Path:
+        if len(camera_key) != 16 or any(
+            c not in "0123456789abcdef" for c in camera_key
+        ):
+            raise ValueError("Invalid camera map key")
+        return self.get_ptz_map_root() / camera_key
+
+    def get_ptz_map_setup_dir(self, camera_key: str) -> Path:
+        """The package's own setup folder (map, calibration, home view, places)."""
+        return self.get_ptz_map_camera_dir(camera_key) / "setup"
+
+    def get_ptz_map_build_dir(self, camera_key: str) -> Path:
+        """A map in the making; the one in use stays untouched beside it."""
+        return self.get_ptz_map_camera_dir(camera_key) / "building"
+
+    def get_ptz_map_inbox_dir(self) -> Path:
+        """Where the owner drops a finished setup folder to be taken over."""
+        return self.get_ptz_map_root() / "inbox"
+
+    def get_ptz_map_work_dir(self) -> Path:
+        """Session logs and reports the package writes; disposable."""
+        return self.get_ptz_map_root() / "work"
 
     @staticmethod
     def _safe_visual_ptz_id(value: str) -> str:
@@ -160,6 +192,33 @@ class PathManager:
                 for path in self.base_dir.glob(pattern)
                 if path.is_file() and path.name not in {"app.log", "aesthetic_tag.log"}
             )
+        # Written on every drive and visit; the setup a new map replaced still
+        # holds its own. Folders waiting in the inbox are the user's and stay.
+        yield from ((path, "camera_map") for path in self.visit_pictures())
+        for pattern in (
+            "patrol_runs/*.json",
+            "places/log/*.json",
+            "stage_reports/*/*",
+        ):
+            yield from ((path, "camera_map") for path in self._setup_files(pattern))
+        yield from (
+            (path, "camera_map")
+            for path in self.get_ptz_map_root().glob("work/data/sessions/*/*")
+            if path.is_file()
+        )
+
+    def visit_pictures(self) -> Iterator[Path]:
+        """Pictures the camera map took at its places, also those of a replaced map."""
+        return self._setup_files("visits/*/*.jpg")
+
+    def _setup_files(self, pattern: str) -> Iterator[Path]:
+        inbox = self.get_ptz_map_inbox_dir()
+        return (
+            path
+            for setup in ("setup", "setup_replaced_*")
+            for path in self.get_ptz_map_root().glob(f"*/{setup}/{pattern}")
+            if path.is_file() and inbox not in path.parents
+        )
 
     def get_nightly_job_status_path(self, name: str) -> Path:
         """Return the lifecycle status path for one registered job."""
@@ -188,6 +247,10 @@ class PathManager:
         date_str = self.extract_date_from_filename(filename)
         date_folder = self.get_date_folder(date_str)
         return self.originals_dir / date_folder / filename
+
+    def get_clip_path(self, filename: str) -> Path:
+        """Resolve a visit clip; names start with the date like photo names."""
+        return self.clips_dir / self.extract_date_from_filename(filename) / filename
 
     def get_derivative_path(self, filename: str, type: str = "thumb") -> Path:
         """

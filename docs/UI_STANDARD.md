@@ -17,7 +17,7 @@ sections when linking to a rule. Architecture and data invariants still apply.
 - Keep primary navigation within thumb reach on phones. Show the top bar
   on desktop. Use the same picker dialog as a sheet or centered panel.
   Preserve focus, Escape and a labeled close button. Provide buttons for
-  gestures and suspend photo swipes during zoom and object editing.
+  gestures and suspend photo swipes during zoom, object editing and clip playback.
 - Use the layers in `assets/design-v2.css` for new tokens and components.
   Existing component geometry lives in `assets/design-system.css`. Share
   recurring controls. Keep page-local styling for page-specific layout.

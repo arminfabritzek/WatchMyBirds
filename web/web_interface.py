@@ -224,6 +224,16 @@ def create_web_interface(detection_manager, system_monitor=None):
     init_system_bp(detection_manager=detection_manager)
     server.register_blueprint(system_bp)
 
+    from web.blueprints.ptz_map import init_ptz_map_bp, ptz_map_bp
+
+    init_ptz_map_bp(detection_manager)
+    server.register_blueprint(ptz_map_bp)
+
+    from web.blueprints.ptz_map_build import init_ptz_map_build_bp, ptz_map_build_bp
+
+    init_ptz_map_build_bp(detection_manager)
+    server.register_blueprint(ptz_map_build_bp)
+
     from web.blueprints.stream import init_stream_bp, stream_bp
 
     init_stream_bp(detection_manager=detection_manager)

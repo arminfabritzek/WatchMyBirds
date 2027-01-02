@@ -139,6 +139,19 @@ def serve_optimized(filename):
     )
 
 
+@media_bp.route("/uploads/clips/<path:filename>")
+@login_required
+def serve_clip(filename):
+    # Unlike photos only after login: the person check can miss someone.
+    return view_helpers.send_contained_upload(
+        _path_mgr().clips_dir,
+        filename,
+        max_age=60,
+        private=True,
+        immutable=False,
+    )
+
+
 @media_bp.route("/uploads/derivatives/ptz_snapshots/<path:filename>")
 @login_required
 def serve_ptz_snapshot(filename):

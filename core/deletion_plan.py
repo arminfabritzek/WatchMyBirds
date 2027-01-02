@@ -15,6 +15,7 @@ from core.best_originals import best_original_keys, original_exists
 from core.storage_forecast import StorageForecast
 from core.training_export import answer_revisions, list_exports
 from core.training_retention import protection_sources_any
+from utils.db.ptz_regions import held_by_area
 from utils.db.storage import image_batches
 from utils.path_manager import PathManager
 
@@ -140,6 +141,10 @@ def _rule(
         return 4, "Answered"
     if obj.get("admitted"):
         return 5, "Admitted bird"
+    if held_by_area(obj.get("decision_reasons")):
+        # The station was sure. It waits only because the owner wanted to look
+        # at this spot first, and must not lose the bird by not looking.
+        return 5, "Bird waiting in a false-alarm area"
     return 6, "Open case or model non-bird"
 
 
@@ -393,7 +398,7 @@ def plan_deletions(
         for row in conn.execute(
             f"""SELECT o.object_key, o.detection_id, o.manual_object_id,
             o.image_filename, o.status, o.is_favorite, o.admitted,
-            o.presence, o.answered_at, o.thumbnail_path, d.trashed_at
+            o.presence, o.answered_at, o.thumbnail_path, o.decision_reasons, d.trashed_at
             FROM current_observations o
             LEFT JOIN detections d ON d.detection_id=o.detection_id
             WHERE o.image_filename IN ({marks}) ORDER BY o.object_key""",

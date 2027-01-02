@@ -1,0 +1,47 @@
+{# Bird statistics on the camera map (UI_COMPONENTS.md, "Birds on the map").
+   Closed at first; camera_map_birds.js asks for the numbers when it is opened. #}
+<details class="camera-map section--stream-width" id="cameraMapBirds" data-map-id="{{ camera_map.map.id }}">
+    <summary class="camera-map__head">
+        <h2 class="camera-map__title">Birds on the map</h2>
+        {% set waiting = camera_map.false_alarms.suggested + camera_map.false_alarms.paused %}
+        <span class="camera-map__state" id="mapAreasWaiting"{% if not waiting %} hidden{% endif %}>{{ waiting }} question{{ '' if waiting == 1 else 's' }} for you</span>
+    </summary>
+    <form class="station-filters camera-map__filters" id="mapBirdsFilters" aria-label="Choose what the map shows">
+        <label>Show
+            <select name="layer">
+                <option value="rate">Minutes with a bird</option>
+                <option value="visits">All visits</option>
+            </select>
+        </label>
+        <label>Period
+            <select name="period">
+                <option value="7">Last 7 days</option>
+                <option value="30" selected>Last 30 days</option>
+                <option value="365">Last 12 months</option>
+                <option value="all">Since this map</option>
+            </select>
+        </label>
+        <label>Species
+            <select name="species"><option value="">All species</option></select>
+        </label>
+    </form>
+    <div class="camera-map__picture camera-map__picture--data" id="mapBirdsPicture" tabindex="0" role="application"
+         aria-label="Birds on the map. Move between spots with the arrow keys; the line below reads each spot."
+         style="aspect-ratio: {{ camera_map.map.width }} / {{ camera_map.map.height }}">
+        <img src="/api/v1/ptz-map/overview.jpg?v={{ camera_map.map.id }}" alt="" loading="lazy" draggable="false"
+             width="{{ camera_map.map.width }}" height="{{ camera_map.map.height }}">
+        <svg id="mapBirdsSpots" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <svg id="mapAreaOutlines" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <div class="camera-map__legend" id="mapBirdsLegend" hidden></div>
+    <div class="camera-map__foot">
+        <span class="camera-map__message" id="mapBirdsMessage" role="status" aria-live="polite">Loading…</span>
+        <a class="btn btn--secondary" id="mapBirdsPhotos" hidden>Show photos</a>
+    </div>
+    <div class="camera-map__places" id="mapBirdsBest" hidden>
+        <h3>Best spots</h3>
+        <ol class="camera-map__list"></ol>
+    </div>
+    {% include 'partials/camera_map_areas.html' %}
+    <p class="camera-map__facts camera-map__notes" id="mapBirdsNotes"></p>
+</details>

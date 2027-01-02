@@ -210,12 +210,168 @@ Downloads never acknowledge receipt.
 
 ## Live camera status
 
-PTZ status polling pauses in hidden tabs. On Live, the tracking overlay reuses
+The live picture is as wide as the blocks below it. If it would then be taller
+than the window, its height is limited instead: from the header down, the picture
+and what belongs directly below it fit into the window, above the phone tabs. A
+narrower picture is centred. The size is CSS on `.stream-wrapper` (`--stream-width`);
+whatever belongs to the picture uses the same width. The page opens in the format of
+the newest camera frame, or in the last known one, so 16:9 and 4:3 have no black bars
+and nothing moves while the page loads.
+
+Live and the camera page share the picture with its controls
+(`partials/live_picture.html`). A page includes it once, so it opens one video
+connection.
+
+PTZ status polling pauses in hidden tabs. On these two pages, the tracking overlay reuses
 the page's initial and 15-second status snapshots while Auto Cam or the overlay
 is off. Its 200 ms polling runs only while both are enabled and the page is
 visible, with at most one overlay request in flight. Successful Auto Cam changes
 refresh the shared snapshot immediately. Manual controls remain available with
 Auto Cam off. Status reads report app state; they do not send ONVIF commands.
+
+### Camera row
+
+One row directly below the picture on Live, as wide as the picture, only for
+logged-in users with a map in use: **Home**, the label "Places", one button for each
+saved place in the saved order, and on the right the link **Camera map ›**. The place
+chosen as Home has no second button. Without a map or a login there is no row, no
+gap, no script and no request.
+
+The filled button (its name is underlined too; `aria-current`) is the one where the camera is now, by its
+measured position and not by its last drive. Anywhere else, or while the position is
+not known, none is filled. While the camera drives, the button of its goal has a
+striped background and **Stop** appears; `prefers-reduced-motion` stops the stripes.
+A hidden status line says both in words. Nothing else is said about a drive, unless
+it went wrong: then the shared error toast says why. A failure from before the page
+was opened is not repeated. The hidden status line keeps the reason until the next press.
+
+The row is always one line of 44 px buttons. Long names are cut, with the whole name
+in the tooltip. If it is too long, the places scroll; on a phone the whole row scrolls
+below **Home** and **Stop**, which stay in sight. The button of the goal, or of the
+place where the camera is, moves into sight by itself.
+
+`camera_status.js` asks for the status, for this row and for the map on the camera
+page. It asks every second while the position is being found or a bird is followed,
+twice a second while the camera drives, and every two seconds while a bird may take the
+camera (following with the map is on), so that **Stop** is ready in time. At rest it asks
+every 5 seconds, because another program can turn the camera, and one second after the
+arrows, Aim or the home button of the picture (`wmb:camera-moved`). It never asks in a
+hidden tab.
+
+### Camera page
+
+`/camera-map`, for logged-in users, linked from the row on Live and from Settings →
+Camera; it has no entry in the main menu. From top to bottom: the live picture, the
+map, the places, **Birds on the map**, and links to the setup and to automatic map
+improvement. Picture and map are both limited in height, so that a tap on the map and
+what it does are seen together. Without a finished map the address leads to the setup.
+
+### Camera map
+
+The `camera-map` card sits below the live picture on the camera page, in the same
+column on phone and desktop. During a drive the dashed frame travels by calculation.
+State is always line style plus text, never colour alone: solid is measured,
+dashed is estimated, no frame means unknown and the text gives the reason. It has the
+corners and heading style of the cards on Live, and so has the second card, **Birds on
+the map**.
+
+A click or tap on the picture turns the camera there. With the mouse, dragging a
+rectangle zooms in on it without saving; with a side below 12 px or 1 % of the map it
+is still a click, and Escape cancels. While the form is open a drag does nothing. A finger that drags scrolls the page, so on touch the form that opens after
+**Draw a place** offers **Zoom in without saving**. Without close-ups neither the
+button nor the hint appears, and a dragged rectangle turns the camera to its middle. A round marker shows the
+target until the drive ends. The line below the picture is the only place for
+progress ("Finding position…", "Moving…", "Checking…") and the result, and is
+announced politely. How a drive ended is shown only while the camera is still there:
+"At Home", "Arrived" and "Probably there" go when anything turns the camera away.
+Why a drive failed stays until the camera is moved again from here. **Stop** is enabled whenever the map turns the camera: during
+a drive, the patrol, and while a bird is followed, also on the way home. The line
+then says "Following a bird", "Driving home" or "Stopping…". After Stop the camera
+stays for the time set for the user's own view, and only then follows again or
+goes home. **Home** drives to the chosen Home, as the home button beside the arrows
+does then. Both buttons are at least 44 px high. With the keyboard, arrow
+keys move the target, Enter drives, Escape stops. A drive never opens a dialog
+or a toast, and it does not show the "Auto-PTZ paused" banner, which would push
+the map away under the finger.
+
+**Places** sit below, in the same card: the **Patrol** switch with one line that
+says what the patrol waits for and when it goes on, the select **Home**
+("Wide view of the map", the places, "Use the current view"; a place that must not be
+visited is disabled; the select always shows what is saved, and choosing does not move
+the camera). Until something is chosen it shows "Not chosen", with one short line below
+that says what Home is for. If presets of the app for earlier Homes leave none for this
+one, a short muted line there says that the map is used. It names only presets that still
+showed the view of the app when the camera last went there, for any other may be the
+user's by now, and asks to look at one before deleting it in the camera. Without such a
+number it gives no advice. The page itself never deletes or overwrites a preset. Then come the list with **Go** and
+**Edit**, and **Save this view** / **Draw a place**. Small squares mark the
+places on the map; they are not tappable, so a tap there still drives. While an
+area is drawn, a drag makes the rectangle and a tap does not move the camera;
+with the keyboard, Enter takes an area of standard size around the target. A new
+place stays 1 minute unless changed, with a hint that shorter stays give no
+minutes to compare. The form opens inside the card, never as a dialog, and
+**Delete** asks once more on the same button. A place that must not be visited keeps its row, with the reason
+in place of its schedule and **Go** disabled.
+
+### Birds on the map
+
+A second card below the camera map, for the same people, with its own copy of the
+map picture: a tap here chooses a spot and never moves the camera. It is closed
+at first and asks for nothing until it is opened. One filter row (what to show,
+period, species) sits above the picture and applies to the whole card.
+
+Spots are squares of about 5 degrees on the dimmed grey picture, in one hue where
+brighter means more, the same in Light and Dark. A spot watched for less than an
+hour is hatched and gets no value; an unwatched one stays empty, and the legend
+names all of these. Every value is also text: the line below the picture reads the
+chosen spot, and **Best spots** lists up to five. Neighbouring spots (up to two by
+two) are joined there, because a feeder can lie on their border, and a place needs
+at least 5 visits. A tap takes the nearest spot with birds within 24 px,
+because spots are smaller than a finger. With the keyboard, arrow keys move
+between spots and Enter opens the photos. **Show photos** leads to a page of its
+own with the shared tiles and viewer.
+
+**False-alarm areas** sit in the same card, because they are spots on the same
+picture. The section appears only when there is something to decide or already
+decided; the closed card then says "1 question for you" in its head. Areas are
+numbered outlines, dashed for a suggestion, dotted when paused. Each row names
+the number, the state and the reason, and offers only what changes that state:
+*Check here* or *No* for a suggestion, *Switch off*, *Resume* or *Switch on*
+later. An area keeps its number for good; suggestions have letters. The text says
+what an area costs: new birds there wait in Review, and until the owner answers
+they are not in the gallery or the counts and send no message. A suggestion also
+says how many photos there count as birds without an answer; they speak against
+it. No area starts, resumes or ends without the owner; only a confirmed bird
+pauses one, and the row says so. Review says "False-alarm area on the camera
+map: check whether this is a bird" on photos only the area sent there; a photo that
+is in doubt for another reason keeps that reason. Guests are not asked about
+photos from an area.
+
+"Minutes with a bird" says in how many minutes of an hour watched a bird was
+there; several birds or photos in one minute count once. "All visits" counts
+visits however long the camera watched. The lines at the bottom say how many looks
+under a minute are left out of the first one, and how many photos are left out
+because the camera position was not certain. The first line also says that looks of
+about a minute can read a little high.
+
+**Camera map setup** (`/camera-map/setup`, linked from Settings → Camera and the camera page) is one page
+with one state at a time: explanation and **Start**, progress with **Pause** and
+**Stop camera now**, a problem with its next step, or the finished map. Buttons
+are plain forms; htmx refreshes the progress every 3 seconds and reloads the page
+when the state changes. Before the start the page says what happens, how long it
+takes and what to do first. Every problem has a title that says what happened and
+a text that says what to do, without technical codes, and says whether anything
+is lost. Paused and failed setups show the live view beside the start picture,
+with arrows. Starting over is a button of its own there; a start from a page opened
+earlier never deletes an unfinished setup. While a setup runs or waits, Live and the
+camera page show one line with a link, and while it runs **Stop camera now** as well.
+
+**Automatic map improvement** (`/camera-map/learning`) has the on/off switch as
+one button that names what it does, every learned picture with its reason, time
+and **Take back**, which first says that pictures added with its help go too, and
+the history. Pictures of saved places carry the name of the place. It is linked
+only if the installed package can learn (0.3.0 cannot), and is off until somebody
+switches it on.
 
 ## Homepage species cards
 
@@ -555,7 +711,7 @@ stop being visually primary.
 
 1. **At most 3 primary actions per surface, with one explicit Review
    exception.** Two is the typical case; three is reserved for a genuinely
-   distinct decide-action or restore-action. Review per-member tiles expose
+   distinct decide-action, restore-action or `Play clip`. Review per-member tiles expose
    four primary actions (`Favorite`, `Change Species`, `Move to Trash`, and
    `No birds in full image`) because those high-frequency verdict actions must
    remain directly reachable during fast scanning and on touch devices. No
@@ -588,11 +744,11 @@ stop being visually primary.
 |----------------------------------|------------------------------------------|-----------------------------------------------------------------------------------------|
 | Stream                           | Favorite, View Details                   | Change Species, Move to Trash, No birds in full image                        |
 | Gallery                          | Favorite, View Details                   | Change Species, Move to Trash, No birds in full image                        |
-| Subgallery                       | Favorite, View Details                   | Change Species, Move to Trash, No birds in full image                        |
-| Species / Species Overview / Favorites | Favorite, View Details              | Change Species, Move to Trash                                                           |
+| Subgallery                       | Favorite, View Details, Play clip *(only with a clip)* | Change Species, Move to Trash, No birds in full image                        |
+| Species / Species Overview / Favorites | Favorite, View Details, Play clip *(only with a clip; not on Species)* | Change Species, Move to Trash                                                           |
 | Review per-member tile (inside tile_toolbox) | Favorite, Change Species, Move to Trash, No birds in full image | View Details |
 | Trash                            | Restore                                  | View Details, Change Species *(if exposed)* — Favorite is intentionally suppressed |
-| Detail modals (`wm-bird-editor`) | Full / Focus, Species, Adjust box, Add missing bird | Bounding boxes, Full screen, Download, Open day, Favorite, Move to Trash, No birds in full image |
+| Detail modals (`wm-bird-editor`) | Full / Focus, Species, Play clip *(only with a clip)*, Adjust box, Add missing bird | Bounding boxes, Full screen, Download, Open day, Favorite, Delete clip *(only with a clip)*, Move to Trash, No birds in full image |
 
 **Rules embedded in the table:**
 
@@ -690,7 +846,7 @@ detection-bearing tiles, filmstrips, and modal/detail surfaces.
 - Canonical action vocabulary:
   `View Details`, `Favorite`, `Change Species`, `Adjust Bounding Box`,
   `Correction Details`, `Move to Trash`, `Restore`, `Correct`, `Wrong`,
-  `Approve`, `No birds in full image`
+  `Approve`, `No birds in full image`, `Play clip`, `Delete clip`
 - Surfaces may omit actions only when the subject identity or route does not
   support them. They must not rename the same underlying action on another
   surface.
@@ -719,6 +875,27 @@ detection-bearing tiles, filmstrips, and modal/detail surfaces.
   `Adjust Bounding Box`
   belong to the editor rail below the photo. The compact modal header stays a
   viewer/navigation surface and never duplicates object actions.
+
+### Visit clips
+
+- `Play clip` appears only on photos of a visit that has a stored clip. Photos
+  without one look exactly as before. A tile that stands for several photos
+  plays the clip of its cover, otherwise that of the best photo with one.
+- The marker `▶ 0:15` (`clip_marker` in `partials/tile_toolbox.html`) stays
+  visible at the top left. It is not a control.
+- On touch screens the toolbox of a tile with a clip is always visible, so one
+  press plays it. Narrow photos leave out `View Details` then; tapping the photo
+  opens the same view.
+- The tile button opens the normal detail modal and starts there. The player
+  (`assets/js/visit_clips.js`) covers the photo and its boxes and keeps the
+  viewer's size. In the rail the button switches to `Show photo`.
+- Nothing is loaded before the press. Closing the modal, `Show photo`, Full /
+  Focus and every editing action end playback. Left and Right seek by 5
+  seconds; swiping between photos is off while the player is open.
+- Clips need a login even though photos do not. Guests see the locked button;
+  the page does not contain the clip's address.
+- `Delete clip` asks first and leaves the photos alone.
+- If the browser cannot play H.265, the player says so and offers a download.
 
 ## Detection Presentation Anti-Drift Rules
 
@@ -1611,7 +1788,8 @@ and species answers continue through their normal controls.
     followed by Keep original photos (days), Keep answered photos for training
     (On / Off), Keep free (GB) and Best originals per species, then the separate
     Thin out photos at night switch with Photos per visit and Photos per species
-    and day. All of them are photo rules. Saving one invalidates the preview,
+    and day, and last Visit clips (On / Off) with a status line that says whether
+    clips are recorded or why not. All except Visit clips are photo rules. Saving one invalidates the preview,
     except the two thinning limits, which only apply to days decided later.
     The preview names the photos already listed for the next thinning run; it
     does not forecast future thinning. Keep free (GB) increases

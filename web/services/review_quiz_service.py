@@ -130,6 +130,7 @@ def next_question(
     has_static_example: Callable[[str], bool] = lambda species: False,
     rng: random.Random | None = None,
     visitor: str | None = None,
+    guest: bool = False,
 ) -> dict | None:
     """Draw one open series and describe its question, or ``None``.
 
@@ -143,6 +144,7 @@ def next_question(
         today=today,
         exclude=_bounded_ids(exclude, MAX_EXCLUDED),
         visitor=visitor,
+        guest=guest,
     )
     favorites_known = favorite_species(conn)
     chosen = draw_series(

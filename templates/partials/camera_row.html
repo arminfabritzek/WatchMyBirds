@@ -1,0 +1,17 @@
+{# Home and the saved places in one row below the live picture (UI_COMPONENTS.md,
+   "Camera row"). Only for logged-in users of a station with a camera map;
+   camera_row.js keeps it up to date. #}
+<div class="camera-row" id="cameraRow" role="group" aria-label="Turn the camera">
+    {% set home_place = camera_map.waiting_place %}
+    <button type="button" class="btn btn--secondary camera-row__button camera-row__home" data-place=""{% if camera_map.at_home %} aria-current="true"{% endif %}><span aria-hidden="true">⌂ </span><span>Home</span></button>
+    <div class="camera-row__places" id="cameraRowPlaces">
+        {% for place in camera_map.places if place.id != home_place %}
+        {% if loop.first %}<span class="camera-row__label">Places</span>{% endif %}
+        <button type="button" class="btn btn--secondary camera-row__button" data-place="{{ place.id }}" title="{{ place.blocked_text or place.name }}"{% if place.blocked %} disabled{% endif %}{% if camera_map.at_place == place.id %} aria-current="true"{% endif %}><span>{{ place.name }}</span></button>
+        {% endfor %}
+    </div>
+    <button type="button" class="btn btn--danger camera-row__stop" id="cameraRowStop"{% if not (camera_map.drive and camera_map.drive.active) %} hidden{% endif %}>Stop</button>
+    <a class="camera-row__map" href="{{ url_for('ptz_map_build.camera_page') }}">Camera map <span aria-hidden="true">›</span></a>
+</div>
+<p class="visually-hidden" id="cameraRowState" role="status"></p>
+<script type="application/json" id="cameraStatusInitial">{{ camera_map|tojson }}</script>

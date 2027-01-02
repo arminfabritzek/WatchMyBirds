@@ -1163,6 +1163,25 @@ def get_favorite_species() -> list[str]:
         return fetch_favorite_species(conn)
 
 
+def get_photos_by_id(detection_ids: list[int]) -> list[dict]:
+    """Photo rows of these detections, in the given order."""
+    from utils.db.detections import hydrate_observations
+
+    if not detection_ids:
+        return []
+    marks = ",".join("?" for _ in detection_ids)
+    with closing_connection() as conn:
+        rows = {
+            row["detection_id"]: dict(row)
+            for row in conn.execute(
+                f"SELECT * FROM current_observations WHERE detection_id IN ({marks})",
+                detection_ids,
+            )
+        }
+        ordered = [rows[key] for key in detection_ids if key in rows]
+        return hydrate_observations(conn, ordered)
+
+
 def get_favorites_page(
     *,
     species: str | None,

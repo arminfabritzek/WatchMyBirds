@@ -15,15 +15,20 @@ import queue
 import threading
 import time
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import numpy as np
 
 from camera.video_capture import CapturedFrame, VideoCapture
 from config import get_config
+from core.person_filter import PersonDiscardCounter
+from core.ptz_map_core import PtzMap
+from core.ptz_map_position import FrameSample
+from core.ptz_test_bird import SimulatedBird
 from core.ptz_tracking_core import AutoPtzController
 from detectors.classifier import ImageClassifier
 from detectors.classifier_backends.factory import build_classifier_backend
+from detectors.clip_coordinator import ClipCoordinator
 from detectors.interfaces.classification import DecisionState
 from detectors.motion_detector import MotionDetector
 from detectors.od_classes import is_bird_od_class
@@ -38,7 +43,11 @@ from detectors.services.mqtt_detection_service import MqttDetectionService
 from detectors.services.scoring_pipeline import compute_detection_signals
 from logging_config import get_logger
 from utils.cover_selection import cover_sort_key
-from utils.db import get_connection, get_or_create_default_source
+from utils.db import (
+    closing_connection,
+    get_connection,
+    get_or_create_default_source,
+)
 from utils.log_safety import hide_camera_address
 from utils.path_manager import get_path_manager
 
@@ -137,6 +146,7 @@ class DetectionManager:
         # change at runtime; _burst_admit() trims the left end on every
         # call so memory stays bounded by the active cap.
         self._burst_timestamps: deque[float] = deque()
+        self.person_discards = PersonDiscardCounter()
         self._burst_skipped_total = 0
         self._burst_skipped_last_log = time.monotonic()
 
@@ -188,6 +198,15 @@ class DetectionManager:
         # Stop event
         self.stop_event = threading.Event()
 
+        # Idle until the owner switches visit clips on.
+        self.clips = ClipCoordinator(
+            self.config,
+            self.detection_service,
+            self.path_mgr,
+            source_id=lambda: self.current_source_id,
+            is_paused=lambda: self.paused,
+        )
+
         # Daylight cache for the OD night-pause gate. Refreshed at
         # most once per `_daytime_ttl` seconds via _should_run_od_now().
         # When DAY_AND_NIGHT_CAPTURE is True (default), the gate is a
@@ -235,8 +254,17 @@ class DetectionManager:
             logger.debug("Empirical-probe wizard registration skipped")
         self.notification_service = NotificationService(common_names=self.common_names)
         self.mqtt_detection_service = MqttDetectionService()
+        self.test_bird = SimulatedBird()
+        self.ptz_map = PtzMap(
+            frame_provider=self.latest_sample,
+            detector_active=self._detector_is_watching,
+            following=self._is_following_bird,
+            follower=lambda: self.auto_ptz_controller,
+        )
+        self.auto_ptz_controller.use_map(self.ptz_map.follow)
         self.persistence_service = PersistenceService(
-            ptz_controller=self.auto_ptz_controller
+            ptz_controller=self.auto_ptz_controller,
+            map_position=self.ptz_map.photo_fields,
         )
         self.crop_service = CropService()
         self.decision_policy_service = DecisionPolicyService()
@@ -261,8 +289,15 @@ class DetectionManager:
         # event to lazy-load the classifier. Non-blocking: failures are
         # logged but do not abort startup (guarded by its own thread).
         self._refresh_hf_registries_async()
+        # A map setup that a restart interrupted needs the camera where it was left,
+        # so it takes the camera before the patrol can.
+        setup_goes_on = self.ptz_map.builder.resume_after_restart()
+        # Before the preset move, because it asks for the Stop that a crash during a
+        # drive left out; afterwards that Stop would cut the move short.
+        self.ptz_map.start()
         try:
-            self.auto_ptz_controller.return_to_overview(allow_disabled=True)
+            if not setup_goes_on:
+                self.auto_ptz_controller.return_to_overview(allow_disabled=True)
         except Exception as exc:  # noqa: BLE001 — PTZ failures must not block startup
             logger.warning("PTZ return-to-overview at boot failed: %s", exc)
         logger.info("DetectionManager V2 started.")
@@ -312,6 +347,11 @@ class DetectionManager:
     def stop(self) -> None:
         """Stops the DetectionManager."""
         self.stop_event.set()
+        # First, while there is time: the camera must not be left turning. Following
+        # and the patrol end before a map setup gives the camera free; a move after
+        # that would keep the setup from going on after the restart.
+        self.auto_ptz_controller.stop()
+        self.ptz_map.stop()
         self.mqtt_detection_service.stop()
 
         for thread in [
@@ -330,7 +370,7 @@ class DetectionManager:
             except Exception as e:
                 logger.error(f"Error releasing video capture: {e}")
 
-        self.auto_ptz_controller.stop()
+        self.clips.stop()
 
         logger.info("DetectionManager V2 stopped.")
 
@@ -452,6 +492,12 @@ class DetectionManager:
             return (None, None)
         return (lat, lon)
 
+    def get_person_filter_status(self) -> dict[str, bool | int | None]:
+        """Whether persons are recognized and how many bird frames that cost."""
+        with closing_connection() as conn:
+            counts = self.person_discards.summary(conn, date.today())
+        return {"active": self.detection_service.knows_persons(), **counts}
+
     def get_od_status(self) -> dict:
         """Snapshot for the /api/v1/od/status endpoint and the UI pill.
 
@@ -543,13 +589,17 @@ class DetectionManager:
                 time.sleep(1)
                 continue
 
-            if self.video_capture is None:
+            # A source change replaces the capture from another thread meanwhile.
+            capture = self.video_capture
+            if capture is None:
                 time.sleep(0.1)
                 continue
 
-            sample = self.video_capture.get_frame_sample()
+            sample = capture.get_frame_sample()
             if sample is not None:
                 with self.frame_lock:
+                    if self.video_capture is not capture:
+                        continue  # the last picture of the previous source
                     self.latest_raw_frame = sample.frame.copy()
                     self.latest_raw_timestamp = sample.received_at
                     self.latest_raw_monotonic = sample.received_monotonic
@@ -595,6 +645,7 @@ class DetectionManager:
         logger.info("Detection loop started.")
 
         while not self.stop_event.is_set():
+            self.clips.sync()
             if self.paused:
                 time.sleep(1)
                 continue
@@ -638,17 +689,29 @@ class DetectionManager:
             # next tick respects DETECTION_INTERVAL_SECONDS regardless
             # of whether we ran detection or not.
             if not self._should_run_od_now():
-                time.sleep(float(self.config.get("DETECTION_INTERVAL_SECONDS", 1.0)))
+                self._idle(float(self.config.get("DETECTION_INTERVAL_SECONDS", 1.0)))
                 continue
 
             # Motion detection gate
             if self.config.get("MOTION_DETECTION_ENABLED", True):
                 if not self.motion_detector.detect(raw_frame):
                     try:
-                        self.auto_ptz_controller.handle_no_detection()
+                        test_boxes = self.test_bird.detections(
+                            raw_frame, sample.received_monotonic, real_bird=None
+                        )
+                        if test_boxes:
+                            self.auto_ptz_controller.handle_detections(
+                                frame_shape=raw_frame.shape,
+                                detections=test_boxes,
+                                received_monotonic=sample.received_monotonic,
+                            )
+                        else:
+                            self.auto_ptz_controller.handle_no_detection(
+                                searched=test_boxes is not None
+                            )
                     except Exception:
                         logger.exception("Auto PTZ no-detection update failed")
-                    time.sleep(0.1)
+                    self._idle(0.1)
                     continue
 
             # Run detection via DetectionService
@@ -717,7 +780,30 @@ class DetectionManager:
             for stage, duration in detection_result.stage_timings_ms.items():
                 self.pipeline_metrics.observe(f"od_{stage}", duration)
 
-            if object_detected:
+            bird_seen = any(
+                is_bird_od_class(det.get("class_name", "bird"))
+                and det["confidence"] >= save_thr
+                for det in detection_info_list
+            )
+            # Smeared pictures from the way to a place look like birds, and nobody
+            # asked for a photo there. A bird at the place is seen again at rest.
+            passing = bird_seen and self.ptz_map.turning_camera()
+            bird_seen = bird_seen and not passing
+            self.clips.observe(
+                detection_result,
+                bird=bird_seen,
+                received_monotonic=sample.received_monotonic,
+                received_at=sample.received_at,
+            )
+            # A person anywhere in the frame outweighs any bird in it: nothing
+            # of this frame is stored, classified or sent.
+            if detection_result.person_detected:
+                self.pipeline_metrics.increment("person_frames_discarded")
+                if bird_seen:
+                    self.person_discards.record(capture_time_precise.date())
+            elif passing:
+                self.pipeline_metrics.increment("passing_frames_discarded")
+            elif object_detected:
                 self._enqueue_processing_job(
                     {
                         "capture_time_precise": capture_time_precise,
@@ -732,6 +818,14 @@ class DetectionManager:
 
             ptz_started = time.perf_counter()
             try:
+                # Only from here on, where nothing is stored any more.
+                test_boxes = self.test_bird.detections(
+                    raw_frame,
+                    sample.received_monotonic,
+                    real_bird=None if passing else bird_seen,
+                )
+                if test_boxes is not None:
+                    object_detected, detection_info_list = bool(test_boxes), test_boxes
                 frame_for_ptz = (
                     original_frame if original_frame is not None else raw_frame
                 )
@@ -745,6 +839,7 @@ class DetectionManager:
                         frame_shape=frame_for_ptz.shape,
                         detections=detection_info_list,
                         min_confidence=float(save_thr or 0.0),
+                        received_monotonic=sample.received_monotonic,
                     )
                 else:
                     self.auto_ptz_controller.handle_no_detection()
@@ -764,9 +859,13 @@ class DetectionManager:
                 )
                 self._det_summary_last = now_mono
 
-            time.sleep(sleep_time)
+            self._idle(sleep_time)
 
         logger.info("Detection loop stopped.")
+
+    def _idle(self, seconds: float) -> None:
+        """Wait for the next cycle; visit clips may use the time for checks."""
+        time.sleep(max(0.01, seconds - self.clips.use_idle_time(seconds)))
 
     def _enqueue_processing_job(self, job: dict[str, object]) -> None:
         """Enqueue job, drop oldest if full."""
@@ -967,6 +1066,7 @@ class DetectionManager:
         logger.info("Processing loop started.")
 
         while not self.stop_event.is_set():
+            self._flush_person_discards()
             try:
                 job = self.processing_queue.get(timeout=1.0)
             except queue.Empty:
@@ -980,7 +1080,14 @@ class DetectionManager:
                     "Detection processing failed; continuing with next frame"
                 )
 
+        self._flush_person_discards(force=True)
         logger.info("Processing loop stopped.")
+
+    def _flush_person_discards(self, *, force: bool = False) -> None:
+        try:
+            self.person_discards.flush(self.db_conn, force=force)
+        except Exception as exc:
+            logger.debug("Person filter counts not saved yet: %s", exc)
 
     def _process_job(self, job: dict[str, object]) -> None:
         capture_time = job["capture_time_precise"]
@@ -1173,6 +1280,10 @@ class DetectionManager:
                 decision_level=getattr(cls_result, "decision_level", None),
                 non_bird_confirm_threshold=global_non_bird_floor,
                 non_bird_confirm_threshold_fn=non_bird_floor_for,
+                false_alarm_area=is_bird
+                and self._in_false_alarm_area(
+                    capture_time, bbox_tuple, original_frame.shape
+                ),
             )
             score = signals.score
             agreement = signals.agreement_score
@@ -1272,6 +1383,10 @@ class DetectionManager:
                 # Only persisted observations consume the storage allowance.
                 self._record_persisted_admission(bbox_tuple, species_key_for_burst)
                 self.pipeline_metrics.increment("saved_detections")
+                if is_bird_od_class(det_data.class_name):
+                    self.clips.photo_saved(
+                        base_filename, float(job.get("frame_received_monotonic", 0.0))
+                    )
 
                 # Push to the live-event bus so the stream-page LED
                 # ticker can render this detection in real time. Wrapped
@@ -1365,27 +1480,71 @@ class DetectionManager:
                 return self.latest_raw_frame.copy()
             return None
 
+    def latest_sample(self) -> FrameSample | None:
+        """The most recent frame together with the time it arrived."""
+        with self.frame_lock:
+            if self.latest_raw_frame is None:
+                return None
+            return FrameSample(
+                self.latest_raw_frame.copy(),
+                self.latest_raw_frame_id,
+                self.latest_raw_timestamp,
+                self.latest_raw_monotonic,
+            )
+
+    def _detector_is_watching(self) -> bool:
+        return (
+            not self.paused
+            and self._last_components_ready_state
+            and not self._inference_error_state
+            and self._should_run_od_now()
+        )
+
+    def _in_false_alarm_area(
+        self,
+        captured_at: datetime,
+        bbox: tuple[int, int, int, int],
+        shape: tuple[int, ...],
+    ) -> bool:
+        x1, y1, x2, y2 = bbox
+        height, width = shape[:2]
+        box = (x1 / width, y1 / height, (x2 - x1) / width, (y2 - y1) / height)
+        try:
+            return self.ptz_map.is_false_alarm_area(captured_at.timestamp(), box)
+        except Exception:  # noqa: BLE001 - a photo is never lost to this check
+            logger.exception("False-alarm area check failed")
+            return False
+
+    def _is_following_bird(self) -> bool:
+        if self.ptz_map.follow.running:
+            return True  # also on its way home, when it rests between two moves
+        origin = self.auto_ptz_controller.snapshot_for_image_persistence()["ptz_origin"]
+        return origin == "preset"
+
     def update_source(self, new_source: str) -> None:
         """Updates video source at runtime."""
-        logger.info(f"Updating video source to: {hide_camera_address(new_source)}")
+        logger.info(
+            f"Updating video source to: {hide_camera_address(new_source, new_source)}"
+        )
         self.video_source = new_source
         self.config["VIDEO_SOURCE"] = new_source
 
-        if self.motion_detector:
-            self.motion_detector.reset()
-
-        with self.frame_lock:
-            self.latest_raw_frame = None
-            self.latest_raw_timestamp = 0
-            self.latest_raw_monotonic = 0.0
-            self.latest_raw_frame_id = 0
-
+        # Closed before it is taken away: some cameras allow a single connection.
         if self.video_capture:
             try:
                 self.video_capture.close()
             except Exception as e:
                 logger.error(f"Error stopping video capture: {e}")
+
+        with self.frame_lock:
             self.video_capture = None
+            self.latest_raw_frame = None
+            self.latest_raw_timestamp = 0
+            self.latest_raw_monotonic = 0.0
+            self.latest_raw_frame_id = 0
+
+        if self.motion_detector:
+            self.motion_detector.reset()
 
     def update_configuration(self, changes: dict) -> None:
         """Handles runtime config changes."""

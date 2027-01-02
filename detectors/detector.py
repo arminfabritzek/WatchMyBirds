@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from config import DEFAULTS, get_config
+from core.technical_storage import LOG_FILE_BYTES
 from logging_config import get_logger
 from utils.model_downloader import (
     ensure_model_files,
@@ -54,6 +55,10 @@ YOLOX_DEFAULT_IOU_THR = 0.50
 # override on a misconfigured developer machine) is rejected loudly rather
 # than silently misclassifying every bird as non-bird.
 YOLOX_REQUIRED_BIRD_LABEL = "bird"
+
+# Optional class token. A model with this class lets the station discard every
+# frame that shows a person; without it nothing is known about persons.
+PERSON_CLASS_NAME = "person"
 
 
 def _normalize_class_names(raw_labels: dict | list) -> dict[str, str]:
@@ -563,8 +568,10 @@ class ONNXDetectionModel(BaseDetectionModel):
     ) -> None:
         """Append one JSON line per suppressed detection to the audit log.
 
-        Path: ``OUTPUT_DIR/logs/suppressed.jsonl``. The directory is
-        created on first write. Each line is a self-contained JSON
+        Path: ``OUTPUT_DIR/logs/suppressed-<UTC day>.jsonl``. One file per day,
+        because the lines tell when people were there: each file is deleted
+        after 14 days (``core.technical_storage``) and takes no more lines at
+        5 MB. The directory is created on first write. Each line is a self-contained JSON
         object with timestamp, class name, OD confidence, bboxes in
         both input-space and original-frame coordinates, and frame
         dimensions. Failure to write is logged but never raised — audit
@@ -581,8 +588,11 @@ class ONNXDetectionModel(BaseDetectionModel):
             output_dir = get_config().get("OUTPUT_DIR") or "."
             log_dir = os.path.join(output_dir, "logs")
             os.makedirs(log_dir, exist_ok=True)
-            log_path = os.path.join(log_dir, "suppressed.jsonl")
-            ts = _dt.datetime.now(_dt.UTC).isoformat()
+            now = _dt.datetime.now(_dt.UTC)
+            ts = now.isoformat()
+            log_path = os.path.join(log_dir, f"suppressed-{now:%Y-%m-%d}.jsonl")
+            if os.path.exists(log_path) and os.path.getsize(log_path) >= LOG_FILE_BYTES:
+                return
             with open(log_path, "a", encoding="utf-8") as fh:
                 for i in range(len(boxes_xywh)):
                     cx, cy, w, h = (float(v) for v in boxes_xywh[i])
@@ -615,6 +625,44 @@ class ONNXDetectionModel(BaseDetectionModel):
                     fh.write(_json.dumps(entry) + "\n")
         except Exception as exc:
             logger.warning("Failed to write suppression audit log: %s", exc)
+
+    @property
+    def person_class_id(self) -> int | None:
+        """Index of the model's person class, or None if it has none."""
+        for idx, name in self.class_names.items():
+            if name.strip().lower() == PERSON_CLASS_NAME:
+                return int(idx)
+        return None
+
+    @property
+    def person_threshold(self) -> float:
+        """The model's own confidence threshold for persons."""
+        class_id = self.person_class_id
+        if class_id is None or self.conf_per_class_id is None:
+            return float(self.conf_threshold_default)
+        return float(self.conf_per_class_id[class_id])
+
+    def _person_score(self, raw: np.ndarray) -> float | None:
+        """Highest person score in the raw output; None without a person class.
+
+        Reads the person column of every box, also where another class scores
+        higher: a person behind a bird must count too. Boxes below the size
+        filter are the model's known edge artifacts and are left out, as they
+        are for every other class.
+        """
+        class_id = self.person_class_id
+        if class_id is None:
+            return None
+        if raw.ndim == 3:
+            raw = raw[0]
+        if self.min_bbox_size_px > 0:
+            raw = raw[
+                (raw[:, 2] >= self.min_bbox_size_px)
+                & (raw[:, 3] >= self.min_bbox_size_px)
+            ]
+        if raw.shape[0] == 0:
+            return 0.0
+        return float((raw[:, 4] * raw[:, 5 + class_id]).max())
 
     @staticmethod
     def get_model_input_size(session):
@@ -823,6 +871,8 @@ class ONNXDetectionModel(BaseDetectionModel):
         """
         del confidence_threshold  # unused, kept in signature for back-compat
         self.last_stage_timings_ms: dict[str, float] = {}
+        # Stays None if anything below fails: unchecked is not "no person".
+        self.last_person_score: float | None = None
         detection_info_list = []
         try:
             started = time.perf_counter()
@@ -839,6 +889,8 @@ class ONNXDetectionModel(BaseDetectionModel):
                 self.conf_threshold_default,
                 self.iou_threshold_default,
             )
+
+            person_score = self._person_score(outputs[0])
 
             self.inference_error_count = 0
 
@@ -861,6 +913,7 @@ class ONNXDetectionModel(BaseDetectionModel):
                 "inference": (inference_finished - inference_started) * 1000,
                 "postprocess": (time.perf_counter() - inference_finished) * 1000,
             }
+            self.last_person_score = person_score
 
         except Exception as e:
             self.inference_error_count += 1
