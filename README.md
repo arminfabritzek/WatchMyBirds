@@ -76,6 +76,8 @@ identification and all your pictures stay on your own hardware.
 - Current weather in the live ticker, plus weather history
 - Several saved cameras, ONVIF discovery, PTZ and focus control
 - Auto-PTZ: the camera turns towards detected birds and returns to its overview position
+- [Camera map](docs/CAMERA_MAP.md): tap a wide picture to turn the camera, let it visit places, see where the birds are
+- Short video clips of arriving birds (optional)
 
 ### ✅ Review
 
@@ -355,6 +357,7 @@ to support its development, you can do so through
 | You want to … | Go to |
 |---|---|
 | Check whether your camera works | [Tested cameras](docs/TESTED_CAMERAS.md) |
+| Turn the camera on a map, let it patrol, record clips | [Camera map guide](docs/CAMERA_MAP.md) |
 | Set up or maintain the Pi station | [Raspberry Pi guide](rpi/README.md) |
 | Understand settings and model options | [Configuration](docs/CONFIGURATION.md) |
 | Narrow down streaming problems | [Streaming](docs/streaming.md) |

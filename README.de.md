@@ -81,6 +81,8 @@ deiner eigenen Hardware.
 - Aktuelles Wetter im Live-Ticker, dazu der Wetterverlauf
 - Mehrere gespeicherte Kameras, ONVIF-Suche, PTZ- und Fokussteuerung
 - Auto-PTZ: Die Kamera schwenkt zu erkannten Vögeln und kehrt danach in ihre Übersichtsposition zurück
+- [Kamerakarte](docs/CAMERA_MAP.md): auf ein breites Bild tippen, um die Kamera zu drehen, sie Orte besuchen lassen und sehen, wo die Vögel sind
+- Kurze Videoclips von ankommenden Vögeln (optional)
 
 ### ✅ Prüfen
 
@@ -375,6 +377,7 @@ Die verlinkten Dokumente sind auf Englisch.
 | Du möchtest … | Hier entlang |
 |---|---|
 | prüfen, ob deine Kamera funktioniert | [Getestete Kameras](docs/TESTED_CAMERAS.md) |
+| die Kamera per Karte drehen, Rundgänge fahren, Clips aufnehmen | [Anleitung zur Kamerakarte](docs/CAMERA_MAP.md) (Englisch) |
 | die Pi-Station einrichten oder warten | [Raspberry-Pi-Anleitung](rpi/README.md) |
 | Einstellungen und Modelloptionen verstehen | [Konfiguration](docs/CONFIGURATION.md) |
 | Streaming-Probleme eingrenzen | [Streaming](docs/streaming.md) |

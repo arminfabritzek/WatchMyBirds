@@ -40,11 +40,13 @@ from logging_config import get_logger
 from web import view_helpers
 from web.blueprints.auth import login_required
 from web.services import (
+    clip_service,
     db_service,
     gallery_service,
     human_label_service,
     image_download_service,
     photo_choice_service,
+    ptz_map_service,
     station_service,
 )
 
@@ -475,6 +477,7 @@ def _photo_tiles(rows: list[dict], *, species_key: str | None = None) -> list[di
                 },
             )
         )
+    clip_service.attach_clips(detections)
     return detections
 
 
@@ -596,6 +599,50 @@ def favorites_route() -> Response | str:
         total_pages=total_pages,
         total_items=total_items,
         pagination_range=_page_window(page, total_pages),
+    )
+
+
+SPOT_ADDRESS = ("map", "column", "row", "columns", "rows", "period", "species")
+
+
+@login_required
+def map_spot_route() -> Response | str:
+    """Photos of the birds seen at one spot of the camera map."""
+    period = request.args.get("period", "")
+    species = request.args.get("species") or None
+    spot = (
+        request.args.get("column", -1, type=int),
+        request.args.get("row", -1, type=int),
+    )
+    ids = ptz_map_service.birds_at(
+        ptz_map_service.of(_detection_manager),
+        request.args.get("map", ""),
+        spot,
+        ptz_map_service.parse_period(period),
+        species,
+        (
+            request.args.get("columns", 1, type=int),
+            request.args.get("rows", 1, type=int),
+        ),
+    )
+    if ids is None:
+        return redirect(url_for("index.index"))
+    total_pages = math.ceil(len(ids) / PAGE_SIZE) or 1
+    page = max(1, min(request.args.get("page", 1, type=int), total_pages))
+    first = (page - 1) * PAGE_SIZE
+    detections = _photo_tiles(
+        gallery_service.get_photos_by_id(ids[first : first + PAGE_SIZE])
+    )
+    view_helpers.enrich_modal_review_states(detections)
+    return render_template(
+        "camera_map_spot.html",
+        current_path="/gallery/map-spot",
+        detections=detections,
+        species_name=view_helpers.get_common_name(species) if species else None,
+        total_items=len(ids),
+        page=page,
+        total_pages=total_pages,
+        address={key: request.args[key] for key in SPOT_ADDRESS if key in request.args},
     )
 
 
@@ -988,6 +1035,13 @@ def subgallery_route(date):
     else:
         visit_windows.sort(key=lambda w: w[0]["end_time"], reverse=True)
 
+    covers = [obs["cover_detection"] for obs in enriched_observations]
+    clip_service.attach_clips([*nav_order, *covers, *species_of_day])
+    for obs in enriched_observations:
+        obs["clip_photo"] = clip_service.visit_clip_photo(
+            obs["cover_detection"], obs["all_detections"]
+        )
+
     return render_template(
         "subgallery.html",
         current_path=f"/gallery/{date}",
@@ -1090,6 +1144,12 @@ gallery_bp.add_url_rule(
     "/gallery",
     endpoint="gallery",
     view_func=gallery_route,
+    methods=["GET"],
+)
+gallery_bp.add_url_rule(
+    "/gallery/map-spot",
+    endpoint="map_spot",
+    view_func=map_spot_route,
     methods=["GET"],
 )
 gallery_bp.add_url_rule(

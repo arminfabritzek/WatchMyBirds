@@ -373,3 +373,30 @@ def test_eligibility_does_not_touch_is_gallery_eligible(monkeypatch):
     ).fetchone()
     assert row[0] == 1  # still an AI-pick
     assert row[1] == 0  # but quality-floored
+
+
+@pytest.mark.parametrize("bottom_pct", [0, 10])
+def test_eligibility_writes_only_rows_that_change(monkeypatch, bottom_pct):
+    """Rewriting every row each night puts the whole table into the WAL file."""
+    _set_floor(monkeypatch, bottom_pct=bottom_pct, min_scored=10)
+    conn = _scored_db([float(i) for i in range(100)])
+    SharpnessJob()._recompute_gallery_eligibility(conn)
+    settled = conn.execute(
+        "SELECT detection_id, quality_gallery_ok FROM detections"
+    ).fetchall()
+    before = conn.total_changes
+
+    SharpnessJob()._recompute_gallery_eligibility(conn)
+    assert conn.total_changes == before
+
+    conn.execute("UPDATE detections SET quality_gallery_ok = NULL WHERE rowid = 1")
+    conn.execute("UPDATE detections SET quality_gallery_ok = 0 WHERE rowid = 90")
+    before = conn.total_changes
+    SharpnessJob()._recompute_gallery_eligibility(conn)
+    assert conn.total_changes == before + 2
+    assert (
+        conn.execute(
+            "SELECT detection_id, quality_gallery_ok FROM detections"
+        ).fetchall()
+        == settled
+    )

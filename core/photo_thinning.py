@@ -47,6 +47,7 @@ from core.retention_core import (
     _unlink_media,
     settings_for_plan,
 )
+from core.visit_clips import remove_unlinked_clips
 from utils.cover_selection import cover_sort_key
 from utils.db.connection import human_answers_migrated
 from utils.path_manager import PathManager
@@ -563,6 +564,8 @@ def execute_removals(
             progress_callback(dict(result))
         if result["stopped"] or result["disabled"]:
             break
+    if result["removed_photos"]:
+        remove_unlinked_clips(conn, paths)
     result["pending"] = conn.execute(
         "SELECT COUNT(*) FROM thinning_candidates"
     ).fetchone()[0]

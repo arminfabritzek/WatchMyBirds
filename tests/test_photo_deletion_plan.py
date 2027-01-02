@@ -806,3 +806,46 @@ def test_preview_counts_best_of_species_as_its_own_class(case: Case) -> None:
     kept = preview["classes"]["7"]
     assert kept["files"] > 0 and kept["bytes"] >= 2000
     assert preview["settings"]["best_per_species"] == 2
+
+
+@pytest.mark.parametrize("stage", [0, 1, 2, 3])
+@pytest.mark.parametrize("old_bird_photos", ["keep_previews", "delete_all"])
+def test_bird_waiting_in_a_false_alarm_area_is_kept_like_a_confirmed_one(
+    case: Case, stage: int, old_bird_photos: str
+) -> None:
+    """Agreeing to an area must not cost a bird nobody got round to answering."""
+    conn, paths = case
+    seed(conn, paths)
+    settings = replace(DEFAULT_SETTINGS, old_bird_photos=old_bird_photos)
+
+    def decisions(state: str, reasons: str) -> list[tuple[str, object]]:
+        conn.execute(
+            "UPDATE detections SET decision_state=?, decision_reasons=?",
+            (state, reasons),
+        )
+        conn.commit()
+        result = plan(conn, paths, settings=settings, pressure_stage=stage)
+        return [
+            (item.decision.action, item.decision.deadline)
+            for item in [*result.files, *result.rows]
+        ]
+
+    confirmed = decisions("confirmed", "[]")
+    assert decisions("uncertain", '["FALSE_POSITIVE_REGION"]') == confirmed
+    # Anything else that was in doubt stays an open case and expires.
+    for reasons in ("[]", '["LOW_SPECIES_CONF", "FALSE_POSITIVE_REGION"]'):
+        assert decisions("uncertain", reasons) != confirmed
+
+
+def test_answered_bird_from_an_area_follows_the_answer(case: Case) -> None:
+    conn, paths = case
+    identifier = seed(conn, paths)[0]
+    conn.execute(
+        "UPDATE detections SET decision_state='uncertain', "
+        "decision_reasons='[\"FALSE_POSITIVE_REGION\"]'"
+    )
+    answer(conn, identifier, object_bird_presence="absent")
+    assert {item.rule for item in plan(conn, paths).objects.values()} == {3}
+    free = replace(DEFAULT_SETTINGS, keep_for_training=False)
+    [action] = plan(conn, paths, settings=free).objects.values()
+    assert (action.rule, action.reason) == (4, "Answered no bird")

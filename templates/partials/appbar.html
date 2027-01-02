@@ -201,7 +201,7 @@
         align-items: center;
         flex-wrap: nowrap;
         gap: 0;
-        min-height: 64px;
+        min-height: var(--status-rail-height);
         padding: 0 clamp(10px, 1.6vw, 22px) 0 0;
         background: var(--app-status-rail-bg);
         border-bottom: none;          /* seamless: bar melts into the page */
@@ -321,6 +321,7 @@
         padding-top: var(--appbar-height);
     }
     .wmb-status-rail-hidden .stream-wrapper {
+        --stream-top: calc(var(--appbar-height) + var(--space-md));
         margin-top: 0;
     }
 
@@ -468,9 +469,11 @@
     }
 
     @media (max-width: 560px) {
+        :root {
+            --status-rail-height: 56px;
+        }
         .app-mascot-bar {
             --app-mascot-width: 84px;
-            min-height: 56px;
         }
         /* aspect 0.762: 84×64, band 39, top −25 (= 64 − 39). */
         .app-mascot-bar .mascot-bird {

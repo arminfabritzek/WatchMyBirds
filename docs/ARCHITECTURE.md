@@ -18,6 +18,8 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
 *   **Derivatives:** `OUTPUT_DIR/derivatives/[optimized|thumbs]/YYYY-MM-DD/[filename]`
     *   Generated on demand or at ingest.
     *   Originals and derivatives MUST share the same identifying base filename structure; differentiation is handled via directory location and file extension.
+*   **Visit clips:** `OUTPUT_DIR/clips/YYYY-MM-DD/filename.mp4`
+    *   Only finished clips that passed the person check. Buffer and staging live in RAM and the system temp folder.
 *   **Database (`images.db`):**
     *   `images` table: Stores filename and global metadata.
     *   `detections` table: Stores bounding boxes, scores, and classifications. Links to `images`.
@@ -34,6 +36,7 @@ WatchMyBirds is an AI-powered bird detection system that provides real-time vide
     *   `manual_objects` / `manual_object_revisions`: Manually added birds and their revision history.
     *   `bird_add_requests`: Idempotent add-or-correct receipts; geometric matches require an explicit identity choice before writing.
     *   `station_event_reviews` / `station_event_review_members`: Unused legacy event assessments, retained without readers or writers.
+    *   `visit_clips` / `visit_clip_images`: Stored clips and the photos of their visit. The link is by photo, so species corrections do not move it. Rows cascade with the photo; a clip without photos is removed with its file.
     *   `photo_embeddings` / `photo_scorer_models` / `photo_preference_state`: OpenCLIP crop features, the history of the station's personal photo scorer and the owner's choice about it (see `core/photo_preference.py`). The first two are derived data: removing them only makes the next nights embed and retrain again. `photo_preference_state` holds the owner's decision to keep the standard choice.
 
 ## 4. Key Modules and Responsibilities
@@ -82,6 +85,18 @@ single pending processing slot replaces older waiting jobs with fresher work.
 Burst and overlapping-box allowances are recorded only after successful detection
 persistence; duplicates, classifier rejects and failed saves do not consume them.
 
+`DetectionResult.person_score` is the one person result of a frame: the highest
+score in the model's person column, read before class suppression. `None` means
+unchecked (no person class, or a failed inference), never "no person". When it
+reaches the model's own person threshold, the detection loop discards the frame
+before the processing queue, so nothing of it is classified, stored or sent. A
+single hit is enough on purpose: one real person behind a window scored near the
+threshold of 0.10 in a single photo (0.07 on the original, 0.11 on its smaller preview)
+and below 0.001 in the photos before and after. Waiting for a second hit would miss such
+people, and the present threshold can miss them too. PTZ
+dispatch still receives the birds. `core/person_filter.py` counts discarded bird
+frames per local day in `person_frame_discards`; Settings shows the numbers.
+
 `detectors/pipeline_metrics.py` aggregates local, lock-protected stage timings
 without retaining individual samples. The manager logs `[PIPELINE]` summaries
 every 15 seconds while detection runs. `od_inference` and `cls_inference` measure
@@ -90,6 +105,76 @@ geographic assessment. Queue wait, frame age since decoder receipt, cropping,
 image/detection saving, notification sending and processing totals are separate.
 Each timing reports its own count, average, minimum and maximum; skipped crops
 are not classifier samples. These summaries are not uploaded as telemetry.
+
+### `core/ptz_owner.py`
+*   **Purpose:** Decides who may move a camera. Single moves pass through `ptz_core` with `moves=True`; longer jobs (click-to-aim, overview picture, camera map, guided test step) hold a lease.
+*   **Order:** Stop always acts at once and ends every job except setup, which halts by itself and can be continued. The release of an arrow is no such Stop and says so (`release`), because during a setup the arrow moved nothing. Setup and a running guided test step are exclusive. The newest user action replaces an older one; both come before following, following before a patrol.
+*   **Handover:** A revoked lease can never start another move. The new owner waits only until the running move has stopped. New code that moves a camera must use one of these two ways.
+
+### `core/ptz_map_*.py`
+*   **Purpose:** Adapter around the public API of the `image-guided-ptz` package. Only these modules import it, and only once a station has a map; without the package the app runs and the map reports why it is missing.
+*   **`ptz_map_core.py`:** worker thread, loaded map, status, take-over of a setup, positions for photos.
+*   **`ptz_map_position.py`:** decides known, estimated or unknown from picture changes and two agreeing measurements. Every search starts near the last position, measured or calculated, and covers the whole map only if that finds nothing.
+*   **`ptz_map_rig.py`:** hands the package frames of the running stream and a driver that refuses to move, or, for a drive, the leased camera and its snapshots.
+*   **`ptz_map_drive.py`:** drives to a spot, a place or home under a lease. The package gets a camera client that refuses every start after the lease is gone.
+    *   From a known position it uses the package's fast drive: one chain of short moves, one look at the end, never outside the area the map was made from. The careful drive follows only when the picture does not confirm the end or the spot lies past the map's own views. Close-ups and saving a place always use the careful drive.
+    *   If one search of the whole map finds nothing either, the drive ends as `unconfirmed`, and the next one starts from the calculated position unless a move was sent since.
+    *   The marker file `driving` exists during a drive. If it is there at the start of the app, Stop is sent before the camera moves to its overview preset.
+    *   While the camera turns for a drive or the patrol, `detection_manager` stores no bird photo and starts no clip. Following is not affected.
+*   **`ptz_map_places.py`:** places as the page needs them, names the package cannot use as a file name, and when a place is due. Close-ups are limited to ARM and x86_64 (`CLOSE_UP_MACHINES`); on x86_64 they were tried in a simulator only.
+*   **`ptz_map_waiting.py`:** Home, chosen by the user: a saved place, called the waiting place in the code, or the wide view (`waiting_place.json`, bound to the map id). The package knows only its own home view, the wide one, and finds its way by it.
+    *   Every job that ends at home (`home`, `return`, `follow`, `patrol`) drives on to it under the same lease (`MapDriver._go_on_waiting`), so a Stop ends both parts. If it is not reached, or the zoom there differs by more than about 10 %, the camera drives home once and the next way home tries again. In the dark a return only stays owed (`MapFollow._wait_for_light`): the preset would leave the camera there for good. Night is a dark picture, or one that lost its colour (`PtzMap._is_infrared`) and is not found on the map.
+    *   The map is made of wide views and does not locate a close-up reliably. At a zoomed waiting place the picture is therefore first compared with the one kept of the place, with the package's own check and at least 15 matching points.
+    *   A valid choice also sends the returns through `MapFollow.go_home` while `follow_with_map` is off.
+*   **`ptz_map_preset.py`:** the fast way Home by a camera preset the app stores itself, once a Home is chosen. An accepted command proves nothing, so only the picture decides. `may_save` is the only place that allows to store one, and every doubt means no. Only cameras that list every slot (`all_slots`) take part; the list of others may miss a preset of the user, so they drive by the map, and no preset is ever stored without a token. A listed slot is free if nothing moved at two different views, each time directly between two drives of another preset to a view that lasts (the witness: a used slot or an own one, else the overview or a zone), and nothing moves at Home either; a refusal proves nothing. A start the map does not know, as a close-up, is located after zooming out, only if a search is due. At most four slots are ours. One of a former Home is never stored over while it leads anywhere: that it still shows our view (picture in `home_presets/`) is only seen away from Home, and the user may store there on the way back. Only a deleted one is free again, by the same proof. A miss that the measured gear slack explains gets one more approach from the other side, then the map; it keeps the slot and counts towards the pause. One picture never decides. Numbers above 32 are never asked, for they are functions on many cameras. `home_preset.json` keeps the slot per Home, the used and the non-storing slots and the pause after failures: for each Home, or for all if not even the witness moved. A part of the file with a wrong shape is left out, for the map status reads it as well. Anything that does not end at Home leaves the way to the map.
+    *   `MapDriver._go_by_preset` tries it once per job. After a bird and a patrol the package drives home by itself; there its `runner.go_home` and `go_home_from` are wrapped on the instance (`MapDriver._lead_ways_home`). A package without them leads home as before.
+    *   The drive counts as a move of the lease until the picture stands still, so whoever takes the camera waits until it is ended.
+*   **`ptz_map_patrol.py`:** decides when a patrol round may start; the package keeps the schedule and does the visits. A round holds the weakest lease and ends with it, so nothing is held while waiting; an interrupted visit stays due. While an unfinished map setup can go on only from its start view (`MapBuilder.needs_start_view`), no round starts.
+*   **`ptz_map_follow.py`:** decides whether a bird may be followed with the map (setting `follow_with_map`, off by default) and passes its boxes on. `ptz_tracking_core` still picks the bird and follows it itself when this says no.
+    *   Following is a job of the driver with the lease of following: it takes the camera from a patrol, whose place stays due, and yields to the user and a setup. It does not start while a setup runs, is paused or still has to find back (`MapBuilder.keeps_view`; a request to the setup that is being carried out counts, a read of its status does not), and then the usual following does not take over either. Everything is asked once more after it has the lease.
+    *   Only boxes from pictures received after the camera rested are used.
+    *   While a bird is followed, `_without_ignored` leaves only the box nearest to its last one (`MapFollow.nearest`). Only the package knows how far the camera turned since, so it decides (`nearest_box`); an older package without it leaves the choice to the best score. There are no bird identities.
+    *   After five minutes it drives home and ignores everything within 5 degrees of that direction for 10 minutes, doubling up to an hour each time the five minutes are used up again. Runs that lose their bird as soon as the camera turns to it share one such budget; a bird that was still seen after the last move, or for a minute, and then left clears its spot.
+    *   A spot also starts afresh after an hour without trouble, once a resting camera has seen it empty for a minute, or with another map. Only searched frames count (`handle_no_detection(searched=False)` for frames without motion). While the position is unknown nothing is ignored.
+    *   With `follow_with_map` on, every return `ptz_tracking_core` decides on goes through `MapFollow.go_home` to Home on the map: a job of the driver (`return`) with the lease of following, or of the user for **Return Overview**. The watcher starts it once the position is known, and it is left out if the camera is there already. A patrol, the user and a setup come first. If it fails, the overview preset is used once. While a map setup is unfinished that way is only owed (state `idle`), and taken once the setup is finished or discarded.
+    *   Its whole time, the way home included, counts as following and not as watched. On the way home no photo is stored.
+*   **`ptz_map_setup.py`:** checks and copies setup folders. **`ptz_map_geometry.py`:** frame outline and box directions. The package's zoom depends on the map picture a view was matched with (1.15x for a wide view 24 degrees away); `lens_zoom` takes that out, within 2 % of the true zoom in the simulator, also further out. Only the choice between the fast and the careful drive goes by `drive_zoom`, which leaves the measured, larger zoom when the picture is more than 25 degrees away: a cautious choice, not a measured boundary. A wide view may then take the careful drive, which arrives as well but takes longer. Read measurements through `measure_now`, which returns both.
+*   **Storage:** `images.ptz_pan/tilt/zoom`, `ptz_map_id` and `ptz_position_state` hold the view at capture time; `ptz_view_intervals` holds how long each view was watched while detection ran. The map id is a hash of `map.json`; rows of different maps must never be compared. A view is stored in two parts when following begins or ends, and time in the dark is not counted as watched.
+*   **`ptz_map_stats.py`:** birds per spot and hour watched, computed on request from those two sources; nothing is stored.
+    *   Photos of one species at one spot with less than 3 minutes between them are one visit.
+    *   Spots are compared by minutes with a bird per hour watched: every stay is cut into full minutes from its start, and a minute with at least one photo counts once. Arrivals per hour would fall when a spot gets busier and rise when looks get shorter.
+    *   Stays under a minute (55 s, because a stop of one minute is stored a little shorter) and the rest at the end of a longer one are left out. In simulations of 0.5 to 40 birds per hour, looks of 1 to 5 minutes read 0.96 to 1.14 times a camera that stays, looks of one minute up to 1.23 times when a bird sits still and is photographed only every 15 to 90 s, and looks of 30 s up to 1.8 times.
+    *   Hours of a spot with birds are those in which the birds' own places were in the picture, because a spot at its edge is only partly visible. Following and estimated positions are left out of both birds and hours.
+*   **`ptz_map_regions.py`, `ptz_map_alarms.py`:** false-alarm areas.
+    *   Suggestions come on request from the owner's current `bird_presence` answers of the last 180 days. Admitted birds without an answer count against them, because owners answer doubtful photos first. The lower bound of the "no bird" share (Wilson, 95 %) must reach 85 %, which takes 22 answers without a bird, or 33 with one bird among them: a wrong suggestion costs birds, a missing one only answers.
+    *   A circle has a radius of 3 degrees; 5 or 8 are taken when they hold at least a quarter more false alarms. No suggestion overlaps a found or decided area of similar size, because false alarms scatter beyond the circle. Only decisions are stored (`detection_regions`, one map each).
+    *   For every detection of a bird, `DetectionManager` asks `PtzMap.is_false_alarm_area`, which reads memory only and needs a `known` position at capture time. A hit on a photo that would be `confirmed` makes it `uncertain` with the single reason `FALSE_POSITIVE_REGION`, so it waits in Review; photos in doubt anyway keep their own reasons.
+    *   The deletion plan keeps such a bird like an admitted one, so that nobody loses birds by not answering. Answers are read once a minute, and a confirmed bird in an active area pauses it.
+
+### `core/ptz_map_build.py`
+*   **Purpose:** Makes the map from within the app. One job per camera runs the package's setup command as a child process (`ptz_map_build_child.py`) in parts of 15 minutes, checks light and camera in between, and holds the exclusive setup lease. `ptz_map_build_check.py` finds what a camera lacks; the only move before that is zooming out fully, because the map is made of wide pictures; the first step of the setup runs alone, so a camera that does not turn is reported after about two minutes and a reversed axis is corrected.
+*   **State:** `OUTPUT_DIR/ptz_map/<camera key>/building/` holds `job.json`, the unfinished setup, the package's work folder and `setup.log`. Progress is read from the package's `setup_state.json`. The map in use is replaced only by a finished one. A job in state `running` goes on after a restart, before the camera returns to its overview position; one the user had paused or stopped stays paused. Before each part the free space is checked: a full disk pauses the job, and nothing that cannot be written keeps the camera or following. The job finds its camera by the map key, since its number changes with the list of cameras. Measuring only the zoom replaces only the zoom in the setup as it is by then, and is refused if the map is another one. A new map that cannot be opened is taken out again and the old one put back.
+*   **Ending the child:** One SIGTERM stops the camera and lets it return to its start view (Pause). A second one ends that too (Stop, end of the app). If the app dies, the child sees its input close and ends itself.
+*   **Stop after every child:** However a child ends, the app sends Stop over its own connection and repeats it until it is confirmed, before it looks at light or picture and before it gives the camera away. The file `setup_moving` beside `building/` exists from before the first move until then, so the next start of the app sends the Stop that is still owed.
+*   **Login:** Only in the child's environment, never in its arguments, files or output. The child gets no other variables of the app than those listed in `CHILD_ENVIRONMENT`.
+*   **Improvement:** `ptz_map_learning.py` passes the package's learning switch, list and undo to the page `/camera-map/learning`. A package without them, such as 0.3.0, has no such page.
+*   **Moves of others:** `note_move` marks an unfinished setup as moved, and it then no longer retraces its own way. `ptz_core` reports arrows, presets and following; a drive on the map has its own connection and reports itself before its first move. If the disk is full, the note is repeated until it is written.
+*   **End of the app:** `DetectionManager.stop` ends following, then the map. `PtzMap.stop` first refuses new drives, also from a pass of the watcher that is still under way, and only then ends the setup and gives the camera free.
+*   **Photos:** Bird photos wait while the camera turns, read from the package's journal of moves. Positions and viewing times of a setup are not stored.
+
+### `core/ptz_preset_brake.py`
+
+*   **Purpose:** Some cameras accept Stop during a preset drive and ignore it. While such a drive may be going on, a Stop sends Stop, a 50 ms zoom-out pulse and Stop again, also if the pulse is refused. The mark ends once the picture shows Home or has stood still for 4 s (some cameras pause between turning and zooming), after a brake, or after 15 s if nobody looks. For a preset chosen by hand the watcher of the map looks (`PtzMap._watch_preset_drive`); then the arrows brake too. Without a map only a Stop that is meant does: the arrows and their release are sent as they are.
+
+### `core/ptz_stop_keeper.py`
+*   **Purpose:** Some cameras keep turning when the connection breaks. A pan, tilt or zoom move whose Stop was not confirmed (arrows, following, Aim, guided test, camera map) is therefore not over: `ptz_core.stop_until_confirmed` repeats Stop in the background, about once per second plus the connection timeout, until any Stop gets through. It is checked under the command lock, so it never cuts a later move. A camera that answers with a refusal is asked from 30 s up to 10 min apart. Until the Stop is confirmed no other job gets a camera whose map drive was cut off.
+
+### Visit clips
+*   **`camera/clip_recorder.py`:** One ffmpeg copies the go2rtc relay without decoding and without sound into fragments that start at a key frame. The last seconds stay in RAM (at most 64 MB). It reads only the relay, never the camera, and is separate from capture, so its failure cannot stop detection.
+*   **`detectors/clip_coordinator.py`:** The only part the detection loop calls. It decides when a visit starts, cuts the clip into a staging folder in the system temp folder and publishes it after the person check. Calls do not block and catch every error.
+*   **Person check:** Uses the same `DetectionResult.person_score` and threshold as the photo filter. A live frame with a person discards the clip at once. Then two pictures per second of the whole clip run through the detector in the idle time between two detections. An error, a changed model or a restart means unchecked, and unchecked means deleted. Nothing unchecked reaches `OUTPUT_DIR` or the database.
+*   **`core/visit_clips.py`:** Tables, links, limits and deletion; files go before rows. Every path that deletes photos calls `remove_unlinked_clips`, and the nightly `visit_clips` job reconciles files and rows. When space runs short, visit pictures of the camera map go first, then clips, then photos.
+*   **`web/services/clip_service.py`:** Finds the clips of a page with one query, deletes a clip, reports the status. `/uploads/clips/` requires a login, unlike photos.
 
 ### `utils/cover_selection.py`
 *   **MUST:** Be the single photo-quality order for every cover, gallery, report and notification pick. Surfaces may restrict candidates and add a tie-breaker, never reorder criteria. The exceptions are `rotate_favorites`, where the species page and gallery day covers draw a random favorite on each load, and the homepage Best of Species board: it draws its lead at random among favorites, or else among the sharpest person-confirmed photos, and ranks person-confirmed photos right after favorites, because it shows only species a person checked and an automatic photo of such a species can still be a misidentification. Every other surface keeps the order deterministic.

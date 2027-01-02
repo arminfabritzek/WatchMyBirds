@@ -234,3 +234,46 @@ def test_latest_processing_job_replaces_waiting_job(manager: DetectionManager) -
         "processing_enqueued": 2,
         "processing_queue_dropped": 1,
     }
+
+
+@pytest.mark.parametrize("moment", ["before the read", "during the read"])
+def test_source_change_neither_ends_the_frame_loop_nor_keeps_an_old_picture(
+    manager: DetectionManager, moment: str
+) -> None:
+    """The settings page changes the source while the loop reads a frame."""
+
+    class Capture:
+        def __init__(self) -> None:
+            self.reads = 0
+
+        def get_frame_sample(self) -> CapturedFrame:
+            self.reads += 1
+            if moment == "during the read":
+                manager.update_source("rtsp://192.0.2.20/new")
+            manager.stop_event.set()
+            return CapturedFrame(
+                frame=np.ones((4, 4, 3), np.uint8),
+                frame_id=7,
+                received_at=time.time(),
+                received_monotonic=time.monotonic(),
+            )
+
+        def close(self) -> None:
+            pass
+
+    old = Capture()
+    if moment == "during the read":
+        manager.video_capture = old
+    else:
+        looks = iter([old])
+
+        class Changing(type(manager)):  # gone right after the check
+            video_capture = property(
+                lambda _self: next(looks, None), lambda _self, _value: None
+            )
+
+        manager.__class__ = Changing
+    manager._frame_update_loop()
+
+    assert old.reads == 1
+    assert manager.latest_raw_frame is None

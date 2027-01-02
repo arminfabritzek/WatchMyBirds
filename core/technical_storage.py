@@ -7,6 +7,8 @@ import os
 import sqlite3
 import stat
 import time
+from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -58,15 +60,43 @@ def _unlink_owned(paths: PathManager, path: Path) -> None:
         os.close(descriptor)
 
 
+def free_space_from_visit_pictures(
+    paths: PathManager, *, target_bytes: int, free_bytes: Callable[[], int]
+) -> int:
+    """Delete the oldest visit pictures of the camera map until enough is free."""
+    pictures = []
+    for path in paths.visit_pictures():
+        with suppress(OSError):
+            pictures.append((path.stat().st_mtime, path))
+    removed = 0
+    for _, path in sorted(pictures):
+        if free_bytes() >= target_bytes:
+            break
+        try:
+            _unlink_owned(paths, path)
+            removed += 1
+            with suppress(OSError):
+                path.parent.rmdir()
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            logger.warning("Could not remove visit picture %s", path)
+    return removed
+
+
 def prune_temporary_files(paths: PathManager, now: float | None = None) -> int:
     now = time.time() if now is None else now
     removed = 0
     for path, kind in paths.disposable_files():
-        age = LOG_MAX_AGE_SECONDS if kind == "log" else TEMPORARY_MAX_AGE_SECONDS
+        age = TEMPORARY_MAX_AGE_SECONDS if kind == "temporary" else LOG_MAX_AGE_SECONDS
         try:
             if now - path.stat().st_mtime >= age:
                 _unlink_owned(paths, path)
                 removed += 1
+                if kind == "camera_map":
+                    # One folder per day and per drive; only an empty one goes.
+                    with suppress(OSError):
+                        path.parent.rmdir()
         except FileNotFoundError:
             pass
         except (OSError, ValueError):

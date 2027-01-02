@@ -1,0 +1,90 @@
+{# The map on the camera page (UI_COMPONENTS.md, "Camera map"). camera_map.js keeps
+   it up to date. #}
+<section class="camera-map section--stream-width" id="cameraMap" aria-labelledby="cameraMapTitle"
+         data-map-id="{{ camera_map.map.id }}">
+    <div class="camera-map__head">
+        <h2 class="camera-map__title" id="cameraMapTitle">Camera map</h2>
+        <span class="camera-map__state" id="cameraMapState" role="status" aria-live="polite"
+              data-state="{{ camera_map.position.state }}">{{ camera_map.position.text }}</span>
+    </div>
+    <div class="camera-map__picture" id="cameraMapPicture" tabindex="0" role="application"
+         aria-label="Camera map. Move the target with the arrow keys and press Enter to turn the camera there."
+         style="--map-aspect: {{ camera_map.map.width / camera_map.map.height }}; aspect-ratio: {{ camera_map.map.width }} / {{ camera_map.map.height }}">
+        <img src="/api/v1/ptz-map/overview.jpg?v={{ camera_map.map.id }}" alt="Everything the camera can see, as one wide picture"
+             width="{{ camera_map.map.width }}" height="{{ camera_map.map.height }}" draggable="false">
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+            <polygon class="camera-map__frame-edge" id="cameraMapFrameEdge" points=""/>
+            <polygon class="camera-map__frame" id="cameraMapFrame" points=""/>
+        </svg>
+        <div id="cameraMapPlaceMarks" aria-hidden="true"></div>
+        <span class="camera-map__area" id="cameraMapArea" aria-hidden="true" hidden></span>
+        <span class="camera-map__target" id="cameraMapTarget" aria-hidden="true" hidden></span>
+    </div>
+    <div class="camera-map__foot">
+        <span class="camera-map__message" id="cameraMapMessage" role="status" aria-live="polite">Tap the map to turn the camera there.</span>
+        <button type="button" class="btn btn--secondary" id="cameraMapStop" disabled>Stop</button>
+        <button type="button" class="btn btn--secondary" id="cameraMapHome">Home</button>
+    </div>
+    <div class="camera-map__places">
+        <div class="camera-map__patrol">
+            <h3>Places</h3>
+            <label class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="cameraMapPatrol" aria-describedby="cameraMapPatrolText">
+                <span>Patrol</span>
+            </label>
+            <span class="camera-map__patrol-text" id="cameraMapPatrolText"></span>
+        </div>
+        <label class="camera-map__waiting">Home
+            <select class="form-select" id="cameraMapWaiting" aria-describedby="cameraMapHomeHint cameraMapHomePresets">
+                <option value="">Wide view of the map</option>
+            </select>
+        </label>
+        <small class="text-muted" id="cameraMapHomeHint" hidden>Choose the view the camera returns to.</small>
+        <small class="text-muted" id="cameraMapHomePresets" hidden></small>
+        <ul class="camera-map__list" id="cameraMapPlaces"></ul>
+        <div class="camera-map__add" id="cameraMapAdd">
+            <button type="button" class="btn btn--secondary" id="cameraMapSaveView">Save this view</button>
+            <button type="button" class="btn btn--secondary" id="cameraMapDraw">Draw a place</button>
+        </div>
+        <form class="camera-map__form" id="cameraMapForm" hidden>
+            <strong id="cameraMapFormTitle"></strong>
+            <label class="camera-map__wide">Name
+                <input class="form-control" name="name" maxlength="60" required autocomplete="off">
+            </label>
+            <label>Visit on patrol
+                <select class="form-select" name="interval_min">
+                    <option value="">Only when I ask</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                    <option value="120">Every 2 hours</option>
+                    <option value="240">Every 4 hours</option>
+                    <option value="1440">Once a day</option>
+                </select>
+            </label>
+            <label>Stay there
+                <select class="form-select" name="dwell_s" aria-describedby="cameraMapStayHint">
+                    <option value="10">10 seconds</option>
+                    <option value="30">30 seconds</option>
+                    <option value="60" selected>1 minute</option>
+                    <option value="180">3 minutes</option>
+                    <option value="600">10 minutes</option>
+                </select>
+                <small id="cameraMapStayHint">Only stays of a minute or more count for Minutes with a bird.</small>
+            </label>
+            <label>From (optional)
+                <input class="form-control" type="time" name="from">
+            </label>
+            <label>Until (optional)
+                <input class="form-control" type="time" name="to">
+            </label>
+            <div class="camera-map__form-buttons camera-map__wide">
+                <button type="submit" class="btn btn--primary">Save</button>
+                <button type="button" class="btn btn--secondary" id="cameraMapZoom" hidden>Zoom in without saving</button>
+                <button type="button" class="btn btn--secondary" id="cameraMapCancel">Cancel</button>
+                <button type="button" class="btn btn--danger" id="cameraMapDelete" hidden>Delete</button>
+            </div>
+        </form>
+    </div>
+</section>
+<script type="application/json" id="cameraStatusInitial">{{ camera_map|tojson }}</script>

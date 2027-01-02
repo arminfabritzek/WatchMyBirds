@@ -209,6 +209,10 @@ def get_favorite_species() -> list[str]:
     return gallery_core.get_favorite_species()
 
 
+def get_photos_by_id(detection_ids: list[int]) -> list[dict]:
+    return gallery_core.get_photos_by_id(detection_ids)
+
+
 def get_favorites_page(
     *,
     species: str | None,

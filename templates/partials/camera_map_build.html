@@ -1,0 +1,20 @@
+{% set job = build.job %}
+<div id="mapBuildProgress" hx-get="/camera-map/progress?state={{ job.state if job else 'none' }}" hx-trigger="every 3s" hx-swap="outerHTML">
+{% if job %}
+    <p class="map-build__now" role="status">
+        {% if job.state == 'pausing' %}<strong>Pausing…</strong> The camera returns to its start view.
+        {% elif job.state == 'stopping' %}<strong>Stopping…</strong>
+        {% elif job.waiting == 'camera' %}<strong>Waiting for the camera…</strong> It does not answer. The setup goes on by itself when it is back.
+        {% elif job.checking %}<strong>Checking the camera…</strong>
+        {% elif job.step_number %}<strong>Step {{ job.step_number }} of {{ job.steps|length }}: {{ job.current }}</strong>
+        {% else %}<strong>Almost ready…</strong>{% endif %}
+    </p>
+    <progress class="map-build__bar" max="100" value="{{ job.percent }}" aria-label="Progress of the setup">{{ job.percent }} %</progress>
+    <p class="text-muted">{{ job.percent }} % · {{ job.left_text }} left · You can close this page, the setup goes on.</p>
+    <ol class="map-build__steps">
+    {% for step in job.steps %}
+        <li data-status="{{ step.status }}">{{ step.text }}{% if step.status == 'done' %} <span class="text-muted">done</span>{% elif step.status in ('running', 'paused') %} <span class="text-muted">in progress</span>{% endif %}</li>
+    {% endfor %}
+    </ol>
+{% endif %}
+</div>

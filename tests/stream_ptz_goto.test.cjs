@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const template = fs.readFileSync(path.join(__dirname, '../templates/stream.html'), 'utf8');
+const template = fs.readFileSync(path.join(__dirname, '../templates/partials/live_picture.html'), 'utf8');
 const gallery = fs.readFileSync(path.join(__dirname, '../assets/js/gallery_utils.js'), 'utf8');
 
 function between(source, start, end) {
@@ -29,7 +29,8 @@ function setup(reply) {
     const toasts = [];
     const context = {
         cameraId: 0, overviewPreset: 'Preset022', aimArmed: false,
-        settling: true, returnDeadline: 12000, stopped: 0, painted: 0,
+        settling: true, returnDeadline: 12000, stopped: 0, painted: 0, moved: 0,
+        cameraMoved() { context.moved++; },
         csrfHeaders: headers => ({...headers, 'X-CSRFToken': 'test-token'}),
         stopCountdownTicker() { context.stopped++; },
         paintStatusPill() { context.painted++; },
@@ -51,6 +52,7 @@ function assertCountdownUnchanged(context) {
     assert.equal(context.returnDeadline, 12000);
     assert.equal(context.stopped, 0);
     assert.equal(context.painted, 0);
+    assert.equal(context.moved, 0);
 }
 
 test('overview only clears the countdown after an accepted response', async () => {
@@ -69,6 +71,7 @@ test('overview only clears the countdown after an accepted response', async () =
     assert.equal(context.returnDeadline, 0);
     assert.equal(context.stopped, 1);
     assert.equal(context.painted, 1);
+    assert.equal(context.moved, 1);
     assert.equal(toasts.length, 0);
 });
 
@@ -115,6 +118,39 @@ for (const [name, reply] of [
         assertCountdownUnchanged(context);
         assert.equal(toasts.length, 1);
         assert.match(toasts[0][0], /Could not confirm.*Check the live view/);
+        assert.equal(toasts[0][1], 'error');
+    });
+}
+
+test('with a Home on the map the button asks for it, not for the preset', async () => {
+    const {context, calls, toasts} = setup(response());
+    assert.equal(context.homeOnMap(), false);
+    context.window.wmbPtzStatus = {auto_ptz: {home_on_map: true}};
+    assert.equal(context.homeOnMap(), true);
+    await context.driveHome();
+    assert.equal(calls[0].url, '/api/v1/ptz/auto/return-overview');
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers['X-CSRFToken'], 'test-token');
+    assert.equal(context.settling, false);
+    assert.equal(toasts.length, 0);
+});
+
+test('in the dark the button says that the camera waits for light', async () => {
+    const message = 'Too dark now. The camera drives home when it is light.';
+    const {context, toasts} = setup(response(200, {status: 'success', message}));
+    await context.driveHome();
+    assert.deepEqual(toasts, [[message, 'info', 7000]]);
+});
+
+for (const [name, reply] of [
+    ['a refusal', response(400, {status: 'error'})],
+    ['a lost connection', () => { throw new TypeError('Failed to fetch'); }],
+]) {
+    test(`home on the map: ${name} is told`, async () => {
+        const {context, toasts} = setup(reply);
+        await context.driveHome();
+        assertCountdownUnchanged(context);
+        assert.match(toasts[0][0], /Could not send the camera home/);
         assert.equal(toasts[0][1], 'error');
     });
 }

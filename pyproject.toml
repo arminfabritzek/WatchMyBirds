@@ -128,6 +128,7 @@ markers = [
     "arch_soft: non-blocking architecture monitoring",
     "browser: needs a Playwright browser; the browser-tests job on GitHub runs these",
     "host_env: depends on the host's mount table or civil-twilight clock; excluded on CI runners",
+    "real_pictures: camera-map test with real picture matching instead of the exact stand-in",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning",

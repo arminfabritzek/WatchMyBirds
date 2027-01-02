@@ -1073,6 +1073,7 @@ def review_quiz_next() -> Response:
             exclude=_quiz_list_arg("exclude"),
             has_static_example=has_static_example,
             visitor=_session_visitor() if guest else None,
+            guest=guest,
         )
     if question is not None and guest:
         question = review_quiz_service.for_guest(question)

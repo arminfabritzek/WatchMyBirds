@@ -35,7 +35,7 @@ from typing import Any
 import yaml
 
 from camera.ptz_client import PtzClient
-from core import ptz_core
+from core import ptz_core, ptz_owner
 from utils.log_safety import safe_log_value as _slv
 from utils.path_manager import get_path_manager
 
@@ -1053,7 +1053,21 @@ def execute_step(camera_id: int, step_id: str) -> dict[str, Any]:
             )
         _executing.add(cam_id)
 
-    client = _build_client(cam_id)
+    lease = None
+    try:
+        # Exclusive while the step moves the camera, so that neither an arrow
+        # nor a drive on the camera map falsifies what the operator judges.
+        lease = ptz_owner.acquire(
+            cam_id, ptz_owner.Owner.SETUP, "The guided camera test"
+        )
+        ptz_core.announce_motion(cam_id)
+        client = _build_client(cam_id)
+    except BaseException:
+        if lease is not None:
+            lease.release()
+        with _session_lock:
+            _executing.discard(cam_id)
+        raise
     result = StepResult(
         step_id=str(case["id"]),
         feedback=FEEDBACK_PENDING,
@@ -1172,6 +1186,8 @@ def execute_step(camera_id: int, step_id: str) -> dict[str, Any]:
             raise ValueError(f"Unknown probe-step kind: {kind!r}")
     except Exception as exc:  # noqa: BLE001 — operator must see the error
         result.onvif_error = str(exc)
+        if kind in ("continuous", "near_focus", "movestatus"):
+            ptz_core.stop_until_confirmed(cam_id)  # its own Stop may be lost
         logger.warning(
             "Probe step %s failed for cam %s: %s",
             _slv(case["id"]),
@@ -1179,6 +1195,8 @@ def execute_step(camera_id: int, step_id: str) -> dict[str, Any]:
             exc,
         )
     finally:
+        ptz_core.announce_motion(cam_id)
+        lease.release()
         with _session_lock:
             _executing.discard(cam_id)
 

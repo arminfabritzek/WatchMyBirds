@@ -1,0 +1,30 @@
+name: Camera map in the image
+
+# Started by hand: it needs image-guided-ptz on PyPI, and the image build is long.
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package version to test
+        default: image-guided-ptz==0.5.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build the image and run the map tests in it
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: scripts/ptz_map_image_proof.sh "$PACKAGE"

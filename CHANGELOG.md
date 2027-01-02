@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 0.5.21 - 2027-01-02
+
+New for cameras that turn (PTZ): a [camera map](https://github.com/arminfabritzek/WatchMyBirds/blob/main/docs/CAMERA_MAP.md).
+It is experimental and not tested on a Raspberry Pi.
+
+### Added
+
+- **Camera map.** Tap a wide picture and the camera turns there.
+- **Places and patrol.** Save places, open them from Live, or let the camera visit
+  them by itself. You choose its Home.
+- **Birds on the map.** See where birds are most often, and mark spots with many
+  false alarms.
+- **Follow birds with the map (off).** Steadier, but misses short visits.
+- **Visit clips (off).** Short videos of arriving birds. Not in the USB backup.
+
+### Changed
+
+- **Photos with a person are no longer saved**, if your detection model recognizes
+  people.
+- **Backups include the camera map.** WatchMyBirds 0.5.20 and older refuse such a
+  backup: switch off "Camera Map" if you may go back.
+- **Your newest camera action wins**, and a lost **Stop** is repeated.
+- **Larger live picture.**
+
+### Fixed
+
+- **Less memory and disk space** used after busy hours.
+- **Less private data in new log files.**
+- **Changing the video source** no longer stops detection in rare cases.
+
 ## 0.5.20 - 2026-12-28
 
 ### Fixed

@@ -4,7 +4,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_stream_exposes_accessible_click_to_aim_controls():
-    html = (ROOT / "templates" / "stream.html").read_text(encoding="utf-8")
+    html = (ROOT / "templates" / "partials" / "live_picture.html").read_text(
+        encoding="utf-8"
+    )
 
     assert 'id="ptzAimToggle"' in html
     assert 'title="Aim camera at a point in the live view"' in html

@@ -18,6 +18,39 @@
         External links, such as Wikipedia, GitHub and the Wikimedia Commons credit links
         next to those photos, connect to those sites when opened.</p>
 
+    <p>The station does not save bird photos that show people. If the detection model finds a
+        person anywhere in a camera frame, the whole frame is discarded, even if a
+        bird is in it: no photo, no crop, no database entry and no notification. The
+        model's own person threshold decides, and it is set low, so in doubt a frame is
+        discarded. A model can still miss someone who is small, far away, partly hidden
+        or in the dark. Models without a person class cannot do this;
+        <a href="/settings">Settings → Detection &amp; AI</a> says whether the active
+        model recognizes people. The station counts how many frames with a bird were
+        discarded for this reason per day and shows the number there. It keeps the counts
+        for 90 days and nothing else about these frames in its database. The local log
+        <code>logs/suppressed-&lt;date&gt;.jsonl</code> records the time, score and box position
+        of recognized people, without a picture, and is deleted after 14 days. The live
+        view, the reference pictures for camera positions and the pictures of the camera
+        map, including those of a patrol, are not filtered.</p>
+
+    <p><strong>Visit clips</strong> are off until you switch them on in <a href="/settings">Settings → Storage
+        Retention</a>. The station then saves a short video when a bird arrives. Clips have
+        no sound: the camera's audio is not even read. While the switch is on, about the
+        last 20 seconds of video are kept in memory. A clip is stored only after the
+        detection model looked at two pictures per second of it and found no person; if it
+        finds one, or if the check fails, the clip is deleted. The check can miss someone
+        who is small, far away, partly hidden, in the dark or visible for less than half a
+        second. That is why clips can be watched only after login, unlike photos, and why
+        each clip has a <strong>Delete clip</strong> action. Clips stay on your station for at most 30
+        days, or as long as one of their photos has a star. They are not part of the USB
+        backup, reports, messages or training exports.</p>
+
+    <p><strong>The camera map</strong> of a camera that can turn is one wide picture of everything it can
+        see, also of what lies next door. Only logged-in users see it, and it stays on your station. Each
+        visit to a saved place keeps one picture there for at most 14 days. The map is part of backups unless
+        you switch it off there; visit pictures are not. Reports and training exports contain neither the map
+        nor camera positions.</p>
+
     <p>If you show the quiz to visitors who are not logged in, their answers are stored
         on your station only, with a random name for their browser session instead of
         an address. Their IP address limits, in memory, how many answers one visitor can

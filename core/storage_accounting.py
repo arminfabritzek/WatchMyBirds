@@ -32,6 +32,8 @@ CATEGORIES = (
     "optimized",
     "thumbnails",
     "other_derivatives",
+    "visit_clips",
+    "camera_map",
     "sqlite",
     "wal",
     "shm",
@@ -60,6 +62,10 @@ def _category(relative: Path) -> str:
         return {"optimized": "optimized", "thumbs": "thumbnails"}.get(
             parts[1] if len(parts) > 1 else "", "other_derivatives"
         )
+    if parts[0] == "clips":
+        return "visit_clips"
+    if parts[0] == "ptz_map":
+        return "camera_map"
     if parts[0] == "restore_tmp":
         return "restore_temporary"
     if parts[0] == "training_exports" or parts[0].startswith("canonical-bundle-"):

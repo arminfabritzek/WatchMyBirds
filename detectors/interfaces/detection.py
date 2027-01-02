@@ -21,6 +21,11 @@ class DetectionResult:
         detections: List of detection dictionaries with bbox and confidence.
         model_id: Identifier of the model used.
         inference_time_ms: Time taken for inference in milliseconds.
+        person_score: Highest person score anywhere in the frame. None means the
+            frame was not checked: the model does not know persons, or the
+            inference failed.
+        person_detected: The person score reached the model's person threshold.
+            Such a frame must not be stored in any form.
     """
 
     detected: bool
@@ -29,6 +34,8 @@ class DetectionResult:
     model_id: str = ""
     inference_time_ms: int = 0
     stage_timings_ms: dict[str, float] = field(default_factory=dict)
+    person_score: float | None = None
+    person_detected: bool = False
 
     # Detection dict structure:
     # {

@@ -294,6 +294,7 @@ class TestTemplateArchitecture:
         main_templates = [
             "gallery.html",
             "stream.html",
+            "camera_page.html",
             "settings.html",
             "species.html",
             "subgallery.html",

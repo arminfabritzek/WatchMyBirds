@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from core import ptz_core
+from core import ptz_core, ptz_owner
 from core.ptz_aim_core import AimController, ExternalPauseController
 
 
@@ -24,6 +24,9 @@ def create_controller(
         ),
         stopper=ptz_core.stop,
         external_pause=external_pause,
+        acquire=lambda camera_id, reason, on_revoke: ptz_owner.acquire(
+            camera_id, ptz_owner.Owner.USER, reason, on_revoke=on_revoke
+        ),
     )
 
 

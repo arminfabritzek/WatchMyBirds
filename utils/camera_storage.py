@@ -5,6 +5,7 @@ Uses YAML for simple, human-readable storage.
 """
 
 import logging
+import secrets
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +38,8 @@ DEFAULT_PTZ_CONFIG: dict = {
     # preset on lost-timeout return. Designed for cams where the probe
     # confirmed continuous_works + continuous_zoom.
     "follow_zoom_target_pct": 0.18,
+    # True: the camera map steers instead of the rates below, where there is one.
+    "follow_with_map": False,
     "follow_zoom_deadband_pct": 0.05,
     "follow_zoom_speed": 0.3,
     "follow_pan_rate_per_sec": 0.075,
@@ -329,6 +332,30 @@ class CameraStorage:
             cam["ptz"] = ptz
             return self._save_cameras(cameras)
         return True
+
+    def ensure_ptz_map_key(self, camera_id: int) -> str:
+        """Random folder key of this camera's map, created on first use.
+
+        The camera id is a list index and shifts when another camera is
+        deleted, so it must not name anything on disk.
+        """
+        cameras = self._load_cameras()
+        if camera_id < 0 or camera_id >= len(cameras):
+            raise ValueError(f"Camera {camera_id} not found")
+        key = str(cameras[camera_id].get("ptz_map_key") or "")
+        if not key:
+            key = secrets.token_hex(8)
+            cameras[camera_id]["ptz_map_key"] = key
+            if not self._save_cameras(cameras):
+                raise OSError("Camera storage could not be written")
+        return key
+
+    def ptz_map_keys(self) -> set[str]:
+        return {
+            str(camera["ptz_map_key"])
+            for camera in self._load_cameras()
+            if camera.get("ptz_map_key")
+        }
 
     def get_credentials(self, camera_id: int) -> tuple[str, str]:
         """Get stored credentials for a camera."""

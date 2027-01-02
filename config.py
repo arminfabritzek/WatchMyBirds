@@ -110,7 +110,7 @@ DEFAULTS = {
     # OD class-suppression list (bridge override). When non-empty, the
     # detector drops detections of these classes BEFORE the per-class
     # threshold filter, before NMS, before save / crop / CLS / scoring.
-    # Dropped detections are audited to OUTPUT_DIR/logs/suppressed.jsonl
+    # Dropped detections are audited to OUTPUT_DIR/logs/suppressed-<date>.jsonl
     # one JSON line per detection. The detector loader unions this with
     # the model's `detection.suppressed_classes` YAML block (when
     # present) — both sources are additive, never subtractive. Use this
@@ -254,8 +254,13 @@ DEFAULTS = {
     "THINNING_ENABLED_AT": None,
     "THINNING_PER_VISIT": 10,
     "THINNING_PER_DAY": 100,
+    # Short videos of bird visits. Off after an update and on new stations;
+    # their limits are fixed in core/visit_clips.py.
+    "VISIT_CLIPS_ENABLED": False,
     "MOTION_DETECTION_ENABLED": False,
     "MOTION_SENSITIVITY": 500,
+    # For developers, from the environment only: core/ptz_test_bird.py.
+    "PTZ_TEST_BIRD_ENABLED": False,
     "CAMERA_URL": "",
     "STREAM_SOURCE_MODE": "auto",  # "auto", "relay", "direct"
     "GO2RTC_STREAM_NAME": "camera",
@@ -291,6 +296,7 @@ RUNTIME_KEYS = {
     "THINNING_ENABLED",
     "THINNING_PER_VISIT",
     "THINNING_PER_DAY",
+    "VISIT_CLIPS_ENABLED",
     "SAVE_THRESHOLD",
     "SAVE_THRESHOLD_MODE",
     "NON_BIRD_CONFIRM_THRESHOLD",
@@ -424,6 +430,8 @@ def _load_config() -> dict[str, Any]:
         config["DAY_AND_NIGHT_CAPTURE"] = os.getenv("DAY_AND_NIGHT_CAPTURE")
     if os.getenv("MOTION_DETECTION_ENABLED") is not None:
         config["MOTION_DETECTION_ENABLED"] = os.getenv("MOTION_DETECTION_ENABLED")
+    if os.getenv("PTZ_TEST_BIRD_ENABLED") is not None:
+        config["PTZ_TEST_BIRD_ENABLED"] = os.getenv("PTZ_TEST_BIRD_ENABLED")
     if os.getenv("EXIF_GPS_ENABLED") is not None:
         config["EXIF_GPS_ENABLED"] = os.getenv("EXIF_GPS_ENABLED")
     if os.getenv("TELEGRAM_ENABLED") is not None:
@@ -633,6 +641,17 @@ def verify_go2rtc_stream_ready(
         return False
 
 
+def go2rtc_relay_url(config: dict) -> str:
+    """The camera stream as go2rtc serves it to any number of local readers."""
+    from urllib.parse import urlparse
+
+    try:
+        host = urlparse(config.get("GO2RTC_API_BASE", "")).hostname or "127.0.0.1"
+    except Exception:
+        host = "127.0.0.1"
+    return f"rtsp://{host}:8554/{config.get('GO2RTC_STREAM_NAME', 'camera')}"
+
+
 def resolve_effective_sources(config: dict) -> dict:
     """
     Resolve effective runtime source for detection streaming.
@@ -644,13 +663,7 @@ def resolve_effective_sources(config: dict) -> dict:
     stream_name = config.get("GO2RTC_STREAM_NAME", "camera")
     api_base = config.get("GO2RTC_API_BASE", "http://127.0.0.1:1984")
 
-    try:
-        from urllib.parse import urlparse
-
-        relay_host = urlparse(api_base).hostname or "127.0.0.1"
-    except Exception:
-        relay_host = "127.0.0.1"
-    relay_url = f"rtsp://{relay_host}:8554/{stream_name}"
+    relay_url = go2rtc_relay_url(config)
 
     if mode == "relay":
         return {
@@ -798,9 +811,11 @@ def _coerce_config_types(config: dict[str, Any]) -> None:
         "TELEGRAM_ENABLED",
         "EXIF_GPS_ENABLED",
         "MOTION_DETECTION_ENABLED",
+        "PTZ_TEST_BIRD_ENABLED",
         "NON_BIRD_DROP_BELOW_CONFIRM",
         "AUTOMATIC_DELETION_ENABLED",
         "THINNING_ENABLED",
+        "VISIT_CLIPS_ENABLED",
         "REVIEW_QUIZ_LOGGED_IN",
         "REVIEW_QUIZ_LOGGED_OUT",
     ):
@@ -1357,6 +1372,7 @@ def _validate_value(key: str, value: Any) -> tuple[bool, Any]:
         "NON_BIRD_DROP_BELOW_CONFIRM",
         "AUTOMATIC_DELETION_ENABLED",
         "THINNING_ENABLED",
+        "VISIT_CLIPS_ENABLED",
         "PTZ_TRACKING_OVERLAY_ENABLED",
         "REVIEW_QUIZ_LOGGED_IN",
         "REVIEW_QUIZ_LOGGED_OUT",

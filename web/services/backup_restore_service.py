@@ -86,6 +86,7 @@ def stream_backup(
     include_originals: bool = True,
     include_derivatives: bool = False,
     include_settings: bool = True,
+    include_ptz_map: bool = True,
 ) -> Generator[bytes, None, None]:
     """Stream a backup archive."""
     return backup_restore_core.stream_backup(
@@ -93,6 +94,7 @@ def stream_backup(
         include_originals=include_originals,
         include_derivatives=include_derivatives,
         include_settings=include_settings,
+        include_ptz_map=include_ptz_map,
     )
 
 

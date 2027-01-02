@@ -24,6 +24,7 @@ from flask import Blueprint, jsonify, request
 
 from config import get_config
 from core.ptz_aim_core import AimBusyError, AimUnavailableError
+from core.ptz_owner import LeaseRefused
 from logging_config import get_logger
 from utils.log_safety import hide_camera_address
 from utils.settings import mask_rtsp_url, unmask_rtsp_url
@@ -39,6 +40,7 @@ from web.security import safe_log_value as _safe_log_value
 from web.security import safe_validation_message as _safe_validation_message
 from web.services import (
     backup_restore_service,
+    clip_service,
     onvif_service,
     ptz_aim_service,
     ptz_capabilities_service,
@@ -52,6 +54,10 @@ config = get_config()
 
 # Create Blueprint
 api_v1 = Blueprint("api_v1", __name__, url_prefix="/api/v1")
+
+CAMERA_IN_USE_MESSAGE = (
+    "The camera is in use by another task. Try again when it is finished."
+)
 
 
 def _read_file_tail(path: Path, max_lines: int = 200) -> dict:
@@ -1285,7 +1291,9 @@ def settings_post():
             logger.info(
                 "STREAM_SOURCE stream_mode=%s video_source=%s reason=%s",
                 resolved["effective_mode"],
-                hide_camera_address(resolved["video_source"] or "(empty)"),
+                hide_camera_address(
+                    resolved["video_source"] or "(empty)", resolved["video_source"]
+                ),
                 resolved["reason"],
             )
 
@@ -2153,6 +2161,9 @@ def camera_ptz_goto(camera_id: int):
         except Exception:
             logger.exception("Failed to notify Auto-PTZ controller of manual goto")
         return jsonify({"status": "success"})
+    except LeaseRefused as exc:
+        logger.info("PTZ command refused: %s", exc)
+        return jsonify({"status": "error", "message": CAMERA_IN_USE_MESSAGE}), 409
     except Exception as exc:
         return _error_response("PTZ goto error", exc)
 
@@ -2186,6 +2197,9 @@ def camera_ptz_move(camera_id: int):
         except Exception:
             logger.exception("Failed to notify Auto-PTZ controller of manual drive")
         return jsonify({"status": "success"})
+    except LeaseRefused as exc:
+        logger.info("PTZ command refused: %s", exc)
+        return jsonify({"status": "error", "message": CAMERA_IN_USE_MESSAGE}), 409
     except Exception as exc:
         return _error_response("PTZ move error", exc)
 
@@ -2193,9 +2207,10 @@ def camera_ptz_move(camera_id: int):
 @api_v1.route("/cameras/<int:camera_id>/ptz/stop", methods=["POST"])
 @login_required
 def camera_ptz_stop(camera_id: int):
-    """Stop PTZ movement."""
+    """Stop PTZ movement. ``release``: an arrow was let go."""
     try:
-        ptz_service.stop(camera_id)
+        data = request.get_json(silent=True) or {}
+        ptz_service.stop(camera_id, release=data.get("release") is True)
         return jsonify({"status": "success"})
     except Exception as exc:
         return _error_response("PTZ stop error", exc)
@@ -2783,7 +2798,7 @@ def ptz_auto_status():
 @api_v1.route("/ptz/auto/return-overview", methods=["POST"])
 @login_required
 def ptz_auto_return_overview():
-    """Ask the runtime controller to return to the overview preset."""
+    """Bring the camera Home: as chosen on the camera map, else the overview preset."""
     try:
         dm = api_v1.detection_manager
         controller = getattr(dm, "auto_ptz_controller", None)
@@ -2791,11 +2806,14 @@ def ptz_auto_return_overview():
             return jsonify(
                 {"status": "error", "message": "Auto PTZ controller unavailable"}
             ), 404
-        ok = controller.return_to_overview()
+        ok = controller.return_to_overview(by_user=True)
         if not ok:
             return jsonify(
                 {"status": "error", "message": "Overview preset is not configured"}
             ), 400
+        if controller.waits_for_light is True:
+            message = "Too dark now. The camera drives home when it is light."
+            return jsonify({"status": "success", "message": message})
         return jsonify({"status": "success"})
     except Exception as exc:
         return _error_response("PTZ overview return error", exc)
@@ -3877,6 +3895,38 @@ def od_status():
     except Exception as exc:
         logger.error("OD status error [%s]", type(exc).__name__, exc_info=True)
         return jsonify({"error": "od status read failed"}), 500
+
+
+@api_v1.route("/od/person-filter", methods=["GET"])
+@login_required
+def od_person_filter():
+    """Bird frames the person filter discarded, for the Settings panel."""
+    try:
+        return jsonify(api_v1.detection_manager.get_person_filter_status())
+    except Exception as exc:
+        logger.error(
+            "Person filter status error [%s]", type(exc).__name__, exc_info=True
+        )
+        return jsonify({"error": "person filter status read failed"}), 500
+
+
+@api_v1.route("/visit-clips", methods=["GET"])
+@login_required
+def visit_clips_status():
+    """Whether clips are recorded, why not, and what is stored."""
+    try:
+        return jsonify(clip_service.status(api_v1.detection_manager))
+    except Exception as exc:
+        logger.error("Visit clip status error [%s]", type(exc).__name__, exc_info=True)
+        return jsonify({"error": "visit clip status read failed"}), 500
+
+
+@api_v1.route("/visit-clips/<int:clip_id>", methods=["DELETE"])
+@login_required
+def delete_visit_clip(clip_id: int):
+    if not clip_service.delete_clip(clip_id):
+        return jsonify({"error": "The clip file could not be deleted"}), 500
+    return jsonify({"status": "deleted"})
 
 
 # =============================================================================

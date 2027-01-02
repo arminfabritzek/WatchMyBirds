@@ -5,6 +5,8 @@ Unit tests for the SystemMonitor class.
 
 import csv
 import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 from utils import system_monitor as system_monitor_mod
 from utils.system_monitor import (
@@ -167,6 +169,23 @@ class TestSystemMonitor:
         assert "app_total_rss_delta_mb=5.5" in messages[-1]
         assert "ffmpeg_rss_delta_mb=3.5" in messages[-1]
 
+    def test_sample_separates_private_memory_from_mapped_files(self, tmp_path):
+        """Database pages read through mmap must not look like a leak."""
+        monitor = SystemMonitor(output_dir=str(tmp_path))
+        mb = 1024 * 1024
+
+        def report(**memory):
+            monitor._process = MagicMock()
+            monitor._process.num_fds.return_value = 1
+            monitor._process.num_threads.return_value = 1
+            monitor._process.children.return_value = []
+            monitor._process.memory_info.return_value = SimpleNamespace(**memory)
+            return monitor._collect_sample()
+
+        linux = report(rss=900 * mb, shared=600 * mb)
+        assert (linux["process_rss_mb"], linux["process_private_mb"]) == (900.0, 300.0)
+        assert report(rss=900 * mb)["process_private_mb"] == 900.0
+
     def test_monitor_writes_csv_rows(self, tmp_path):
         """Background monitor writes rows to the CSV file."""
         monitor = SystemMonitor(
@@ -180,6 +199,7 @@ class TestSystemMonitor:
             rows = list(csv.reader(f))
         # Header + at least one sample row.
         assert len(rows) >= 2
+        assert len(rows[1]) == len(rows[0])
 
     def test_get_current_vitals(self, tmp_path):
         """get_current_vitals always returns API-compatible data."""

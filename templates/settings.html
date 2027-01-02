@@ -170,6 +170,13 @@
                         <input class="form-check-input" type="checkbox" role="switch" id="ptzEnabled">
                         <label class="form-check-label" for="ptzEnabled">Enable Auto Bird Follow</label>
                     </div>
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="ptzFollowWithMap" aria-describedby="ptzFollowWithMapHelp">
+                            <label class="form-check-label" for="ptzFollowWithMap">Follow with the camera map (experimental)</label>
+                        </div>
+                        <div class="form-text" id="ptzFollowWithMapHelp">Keeps a bird that stays steadier in the picture with fewer movements, but starts later, misses short visits and takes longer to return. After five minutes at one spot it goes home and ignores that spot for a while, including other birds there. The near-focus zoom budget does not apply. Tested with a simulated camera only. Without a camera map, or in the dark, the usual way is used. While this is on, the camera returns to Home on the camera map instead of the overview preset; the preset is used only if the way home fails.</div>
+                    </div>
                     <div class="row g-3 mb-3">
                         <div class="col-12">
                             <label for="ptzOverviewPreset" class="form-label">Overview preset</label>
@@ -279,6 +286,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/assets/js/camera_map_setup.js?v={{ asset_version }}" defer></script>
 <script>
     // --- ONVIF Discovery Logic ---
     function startOnvifDiscovery() {
@@ -609,6 +617,7 @@
             _ptzConfigPristine = config;
             const presets = presetsData.status === 'success' ? (presetsData.presets || []) : [];
             document.getElementById('ptzEnabled').checked = !!config.enabled;
+            document.getElementById('ptzFollowWithMap').checked = !!config.follow_with_map;
             document.getElementById('ptzLostTimeout').value = config.lost_timeout_sec || 10;
             document.getElementById('ptzCooldown').value = config.command_cooldown_ms || 700;
             document.getElementById('ptzDeadband').value = config.deadband || 0.04;
@@ -801,6 +810,7 @@
             : {};
         return {
             enabled: document.getElementById('ptzEnabled').checked,
+            follow_with_map: document.getElementById('ptzFollowWithMap').checked,
             overview_preset: document.getElementById('ptzOverviewPreset').value || '',
             lost_timeout_sec: parseFloat(document.getElementById('ptzLostTimeout').value) || 10,
             command_cooldown_ms: parseInt(document.getElementById('ptzCooldown').value, 10) || 700,
@@ -874,7 +884,7 @@
         fetch('/api/v1/ptz/auto/return-overview', { method: 'POST' })
             .then(res => res.json())
             .then(function (data) {
-                if (data.status === 'success') ptzShowMessage('success', 'Return command queued.');
+                if (data.status === 'success') ptzShowMessage('success', data.message || 'Return command queued.');
                 else ptzShowMessage('error', data.message || 'Return command failed.');
             })
             .catch(function (err) { ptzShowMessage('error', 'Return command failed: ' + (err.message || err)); });
@@ -1443,6 +1453,8 @@
                 <div class="text-center text-muted p-3">Loading...</div>
             </div>
 
+            <div id="cameraMapSettings" class="mb-3" hidden></div>
+
             <!-- Discovery Results (hidden) -->
             <div id="camSectionDiscoveryResults" class="d-none">
                 <strong class="d-block mb-2">Discovered Cameras</strong>
@@ -1526,6 +1538,7 @@
             <div id="aiVariantList">
                 <div class="text-center text-muted p-3">Loading variants…</div>
             </div>
+            <p id="personFilterStatus" class="settings-field__help mt-2" role="status"></p>
 
             <!-- Save Threshold — belongs to the Detector group because the
                  "detection floor" it references is the detector's conf value.
@@ -2428,6 +2441,17 @@
                 <label class="settings-field__label" for="THINNING_PER_DAY">Photos per species and day</label>
                 <input type="number" name="THINNING_PER_DAY" id="THINNING_PER_DAY" class="form-control" min="1" max="100000" step="1" required value="{{ payload['THINNING_PER_DAY'].value }}">
                 <p class="settings-field__help">At least Photos per visit. A species keeps at most Photos per visit × its visits that day, so this limit only matters on days with many visits. Places are shared out over the whole day: every visit gets its best photo before any visit gets a second one, so busy mornings cannot use up the day. Changes apply to days decided after saving.</p>
+            </div>
+            <div class="settings-field">
+                <label class="settings-field__label" for="VISIT_CLIPS_ENABLED">Visit clips</label>
+                <select name="VISIT_CLIPS_ENABLED" id="VISIT_CLIPS_ENABLED" class="form-control">
+                    <option value="true" {% if payload['VISIT_CLIPS_ENABLED'].value %}selected{% endif %}>On</option>
+                    <option value="false" {% if not payload['VISIT_CLIPS_ENABLED'].value %}selected{% endif %}>Off</option>
+                </select>
+                <p class="settings-field__help">Saves a short video without sound when a bird arrives: from 5 seconds before it is detected until 10 seconds after. A play button on the photo opens it, only after login. Each day keeps its 20 best clips, at least the best of every species, for 30 days; clips of photos with a star stay. That needs about 5 GB for a camera with 4 Mbit/s. When space gets short, clips are deleted before photos.</p>
+                <p class="settings-field__help">Every clip is checked for people first, and deleted if one is found. The check can miss someone who is far away, half hidden or in the dark. Clips need go2rtc and a detection model that recognizes people.</p>
+                <p class="settings-field__help"><strong>Clips are not part of the USB backup.</strong> If the card fails, all clips are lost, also those of photos with a star.</p>
+                <p id="visitClipsStatus" class="settings-field__help" role="status"></p>
             </div>
             <div id="retentionResult" class="alert alert-info" role="status">Open cases and model non-birds get a fresh 14-day grace period when automatic deletion is enabled. Calculating the upcoming count…</div>
             <div class="flex flex--gap-sm flex--wrap">
@@ -5350,9 +5374,61 @@
         }
     }
 
+    // Bird photos the person filter cost. A high number without visitors
+    // points to a statue, poster or shadow that looks like a person.
+    async function refreshPersonFilterStatus() {
+        const el = document.getElementById('personFilterStatus');
+        if (!el) return;
+        try {
+            const resp = await fetch('/api/v1/od/person-filter');
+            if (!resp.ok) throw new Error('status unavailable');
+            const s = await resp.json();
+            if (s.active === null) {
+                el.textContent = '';
+            } else if (!s.active) {
+                el.textContent = 'People in photos: this model does not recognize people, so photos that show them are kept.';
+            } else {
+                el.textContent = 'People in photos: frames that show a person are never saved. '
+                    + `Bird frames discarded for that reason: ${s.today} today, ${s.last_7_days} in the last 7 days. `
+                    + 'A high number without visitors can mean that a statue, a poster or a shadow looks like a person.';
+            }
+        } catch (_) {
+            el.textContent = '';
+        }
+    }
+
+    async function refreshVisitClipsStatus() {
+        const el = document.getElementById('visitClipsStatus');
+        if (!el) return;
+        try {
+            const resp = await fetch('/api/v1/visit-clips');
+            if (!resp.ok) throw new Error('status unavailable');
+            const s = await resp.json();
+            const parts = [];
+            if (s.recording) parts.push('Recording.');
+            else if (s.enabled) parts.push(`Not recording. ${s.problem}`);
+            if (s.enabled) {
+                parts.push(`${s.stored_today} ${s.stored_today === 1 ? 'clip' : 'clips'} today.`);
+                if (s.waiting) parts.push(`${s.waiting} being recorded or checked.`);
+                const {person = 0, ...others} = s.discarded_today;
+                const rest = Object.values(others).reduce((sum, n) => sum + n, 0);
+                if (person) parts.push(`${person} discarded because of a person.`);
+                if (rest) parts.push(`${rest} discarded for other reasons.`);
+            }
+            if (s.stored) parts.push(`${s.stored} stored, ${(s.stored_bytes / 1024 ** 3).toFixed(1)} GB.`);
+            el.textContent = parts.join(' ');
+        } catch (_) {
+            el.textContent = '';
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
+        refreshVisitClipsStatus();
+        setInterval(refreshVisitClipsStatus, 30000);
         refreshOdStatusPill();
         setInterval(refreshOdStatusPill, 30000);
+        refreshPersonFilterStatus();
+        setInterval(refreshPersonFilterStatus, 30000);
     });
 </script>
 

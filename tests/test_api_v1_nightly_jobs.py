@@ -50,6 +50,9 @@ class _FakeDetectionManager:
             "twilight_mode": "civil",
         }
 
+    def get_person_filter_status(self):
+        return {"active": True, "today": 2, "last_7_days": 5}
+
 
 @pytest.fixture
 def app(monkeypatch, tmp_path):
@@ -153,3 +156,12 @@ def test_od_status_endpoint_returns_payload(client):
     body = resp.get_json()
     assert body["reason"] == "master-switch-on"
     assert body["od_active"] is True
+
+
+def test_person_filter_endpoint_needs_a_login(app, client):
+    assert client.get("/api/v1/od/person-filter").get_json() == {
+        "active": True,
+        "today": 2,
+        "last_7_days": 5,
+    }
+    assert app.test_client().get("/api/v1/od/person-filter").status_code == 302

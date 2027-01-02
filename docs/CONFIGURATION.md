@@ -49,6 +49,11 @@ Set these in your `.env` file, `docker-compose.yml`, or system environment.
 | `OUTPUT_DIR` | `/output` | Base directory for images and `images.db` |
 | `MODEL_BASE_PATH` | `/models` | Base directory for AI model files |
 
+For developers only: `PTZ_TEST_BIRD_ENABLED` (default `False`, environment only, on no
+page) lets a logged-in user send simulated bird boxes to the camera control, to test a
+real camera without a bird. They never reach photos, database, clips or statistics. Leave
+it off on a normal station.
+
 ### Camera Source Resolution
 
 | Variable | Default | Description |
@@ -349,7 +354,9 @@ switch preserves its date. Open cases and model non-birds expire no earlier than
 rules cover trash, favorites, pending training, the best originals of each
 species, answers, admitted birds and other
 photos. Trash expires 30 days after moving it; favorites, pending training and
-the best originals stay. Answer rows and admitted bird rows stay after their files expire. The
+the best originals stay. Answer rows and admitted bird rows stay after their files expire.
+A bird that waits in Review only because of a false-alarm area on the camera map
+is treated like an admitted bird, at every pressure stage. The
 constants in `DeletionSettings` are 30 days for bird originals, 180 days for bird
 previews with `delete_all`, 14 days for other photos, and a 256 MiB reserve;
 the settings above replace the original period and the reserve. With training
@@ -414,7 +421,8 @@ Technical storage limits apply even with automatic photo deletion off:
 - App and aesthetic logs: 5 MiB per file, three rotated backups each.
   Vital-sign CSV: 5 MiB plus one backup; FD dumps: 1 MiB.
 - Disposable restore uploads, temporary database snapshots, report images and
-  atomic-write remnants: 48 hours; stale log and visual-PTZ debug files: 14 days.
+  atomic-write remnants: 48 hours; stale log and visual-PTZ debug files: 14 days;
+  visit pictures and drive logs of the camera map: 14 days.
   The effort monitor checks files at startup/first sample and hourly thereafter.
   Media, retained backup snapshots, recovery checkpoints and settings are excluded.
 
@@ -424,6 +432,36 @@ answer migration. Missing retained previews are regenerated before an original
 is removed. Settings and Storage usage show upcoming counts and bytes for the
 next 14 days and the last cleanup result. Storage measurements are dated
 snapshots and should be refreshed after settings or data change.
+
+### Visit clips
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `VISIT_CLIPS_ENABLED` | `False` | Save a short video without sound when a bird arrives. Off on new and on existing stations. Runtime setting: **Settings → Storage Retention → Visit clips**. |
+
+While the switch is off, no recorder process, thread or buffer exists.
+
+Requirements; without them nothing is recorded and Settings names the reason:
+
+- The station reads its camera through go2rtc. A second connection to the camera
+  is never opened.
+- The detection model has a `person` class.
+- The camera sends a key frame at least every 20 seconds, as H.264 or H.265.
+
+The limits are constants, not settings (`core/visit_clips.py`,
+`detectors/clip_coordinator.py`):
+
+| Limit | Value | Reason |
+|-------|-------|--------|
+| Length | 5 s before to 10 s after the first detection, plus the lead to the previous key frame | Shows the arrival |
+| New clip for a bird that stays | after 5 minutes | Otherwise a busy feeder gets one clip a day |
+| Clips per day | 20, the best clip of each species first | Keeps the day varied and the total bounded |
+| Age | 30 days | About 5 GB at 4 Mbit/s |
+| Clips of the current day | 100 until the nightly choice | Bounds a very busy day |
+| Free space | photo reserve (`MIN_FREE_SPACE_GB`) + 1 GB | Clips never take space photos need; they are deleted before any photo, also while `AUTOMATIC_DELETION_ENABLED` is off |
+
+Clips linked to a photo with a star stay and do not count toward the 20. Clips
+are not part of the USB backup.
 
 ---
 
@@ -454,6 +492,198 @@ settings are ignored; existing Docker configurations need no changes.
 │   auto mode = floor + 0.10) │
 └─────────────────────────────┘
 ```
+
+---
+
+## Camera map
+
+How to make and use the map: [camera map guide](CAMERA_MAP.md). The settings are
+[how birds are followed](#follow-birds-with-the-camera-map) and, on the map itself,
+[Home](#home); the camera page (`/camera-map`) appears when a map was made, for logged-in users only.
+If the `image-guided-ptz` package is missing, WatchMyBirds runs without the map.
+
+Everything lies in `OUTPUT_DIR/ptz_map/<camera key>/`. The key is a random
+`ptz_map_key` in `cameras.yaml`, so deleting another camera does not mix maps up.
+
+| Path | Content | In a backup |
+|------|---------|-------------|
+| `setup/` | The map in use with its places | Yes, unless switched off |
+| `setup/visits/` | Pictures of visits to places. Deleted after 14 days; when space runs short they go before any clip or bird photo | No |
+| `setup_replaced_<time>/` | The map used before; only the latest one is kept | No |
+| `building/` | An unfinished setup and its log, up to 500 MB. If the storage runs full, the setup pauses and keeps what it measured | No |
+| `patrol.json` | Whether the patrol is on, so that a restored station does not start to move its camera | No |
+| `waiting_place.json` | The chosen Home, for the same reason. It belongs to one map; with another one nothing is chosen | No |
+| `home_presets/` | Pictures of the views stored in those presets, to recognize them | No |
+| `home_preset.json` | Which camera preset leads to Home, and which ones are in use or do not work. Without it they are tested again | No |
+
+Hours of places are in the time zone of the station.
+
+**Use a map made elsewhere** with the `image-guided-ptz` package:
+
+1. Copy the setup folder (it holds `map/`, `views/`, `calibration.yaml` and
+   `home.json`; `places.json`, `places/` and `rig.json` are optional) to
+   `OUTPUT_DIR/ptz_map/inbox/<any name>/`.
+2. In daylight, with the camera zoomed out, open **Settings → Camera** and
+   choose **Use this map**. The current view must be found on the map;
+   otherwise nothing is changed.
+
+After a restore on a station whose camera has another key, the map is offered
+there as well.
+
+### Home
+
+**Home** on the map card: the wide view of the map, a saved place, or **Use the current
+view**, which saves that view as the place "Waiting place" and replaces an older one of
+that name. Choosing moves nothing. From then on every way home ends there: after a
+bird, a patrol round, the arrows, at the start of the app, and with both home buttons,
+on the map and beside the arrows. This also holds while **Follow with the camera map**
+is off; the overview preset is then used only if the way by the map fails. As long as
+nothing is chosen, the button beside the arrows drives to the overview preset and
+**Home** on the map to the wide view.
+
+**The camera's own preset is the fast way home.** WatchMyBirds stores it by itself:
+
+- **Only on cameras that list all their preset slots**, used or not (every number up to 32,
+  or up to the highest one the camera declares). All others drive by the map: their list
+  may miss a preset of yours, and we have no such camera to test on. A slower way home is
+  harmless, a lost preset is not.
+- On a way home that begins away from Home, at a view the map recognizes, one number is
+  looked at, from the highest downwards. From a close-up the camera zooms out first.
+  Numbers above 32 are never asked: on many cameras they are functions such as patrol,
+  scan, menu or restart. That a preset moves nothing is no proof that it is free: some
+  cameras ignore or refuse every preset for a while. So it is asked at two views, and
+  before and after each the camera must drive to another preset and stay there, for
+  example to your overview preset. Then it is asked once more at Home. A way home with
+  such a search takes about two minutes, sometimes a little more, and the camera moves to
+  and fro. That happens again if a number is in use or does not store, or if the proof
+  breaks off.
+- **Your presets are not overwritten, within these limits** that no app can see through:
+  a camera that ignores exactly one of your presets while all others work, one that
+  changes between obeying and ignoring exactly in time with the questions, a picture that
+  hangs for seconds at every one of them, and a preset you store under that very number
+  in the moment between the last question at Home and the storing.
+- **Whenever anything is in doubt, nothing is stored** and the camera drives by the map.
+  That is also so for good on a camera without a preset that is known to work: store one
+  yourself and choose it as the overview preset.
+- The preset is named "WatchMyBirds Home" if the camera keeps names. Another Home gets
+  another preset, up to four in all; a former Home you choose again still has its own.
+  A new Home beyond that, or when no number is free, drives by the map, and the map card
+  says so. The old presets are not stored over, for one may be yours by now. The card names
+  only those that still showed the stored view when the camera last went there. Look at
+  one in the camera before you delete it. A deleted number is used again after the same
+  proof: each way home first looks at another old preset, and after all of them the pause
+  below begins. So it is usually found within four ways home, or, during a pause, within
+  four after its end. That can take about a day. Do not delete all four unless an overview
+  preset is set: a number is only used after another preset has moved the camera. With
+  none left, Home stays on the map.
+- After every drive the picture must show Home. Larger errors are corrected with short
+  moves. If the camera refuses, does not move or ends elsewhere, it drives by the map. A
+  preset that worked and now shows another view is yours by now, and so may one be that
+  does not end at Home three times: it is left alone, and another one is used.
+- Gear slack can make the camera end beside Home, mostly in a close-up and from one side
+  only. If the error is no larger than the slack measured for the map, the camera turns a
+  little beyond Home and drives to the preset once more. If that does not help either, it
+  drives by the map. The preset is kept, but three such misses begin the pause below, even
+  with good drives from the other side in between.
+- After three failures in a row, or eight tested presets without success, the camera
+  uses only the map for an hour, then twice as long each time, until it is about a day. Each
+  Home finds this out for itself, so another one with a good preset keeps using it. Only if
+  the camera does not even move to a preset that should move it, the pause holds for all
+  Homes. If it refuses the tested number itself, no other preset is asked, so that failure
+  counts for the one Home.
+- Without a camera map, a Stop within 15 seconds after a preset chosen by hand changes the
+  zoom a little: some cameras end a preset drive only that way.
+
+If the place is not found, the camera goes back to the wide view and tries again on the
+next way home. If the place is deleted or must not be visited, nothing is chosen any
+more. After a patrol round that ended in the dark the camera stays at the wide view.
+In the dark no view is found and no preset is used: a return that is due then, for example after the last
+bird of the evening or a restart at night, waits for light, and the overview preset
+is not used. This also holds for **Return Overview**. A Stop or a move of yours ends
+the waiting; so does switching Auto PTZ off or deleting the
+place, and the camera then stays where it is. Only the return after a start of the
+app is taken with Auto PTZ off as well. If the way fails although there is light, the
+overview preset is used, usually at once; a return that has waited for light is tried
+once more first, about 10 minutes later.
+
+A bright picture without any colour also counts as night, if the saved picture of the
+place has clear colour and the present one is not found on the map: the camera sees
+by infrared light. If it is found, the camera goes to its place as by day, but after
+two failed tries it rests until the morning. This ends after 24 hours at the latest,
+in case the camera was set to black and white. It does not work for a black-and-white
+camera, a place with hardly any colour, or an infrared picture with a tint; there the
+overview preset may still be used at night.
+
+With a zoomed Home, switch on **Follow with the camera map**. The usual
+following sizes its moves for the widest view: from a close-up they are too long, and
+the bird leaves the picture.
+
+### Follow birds with the camera map
+
+**Follow with the camera map** in the Auto PTZ settings of the camera
+(`follow_with_map` in the camera's `ptz` section of `cameras.yaml`, default
+`false`) lets the package follow birds. It is experimental. It needs a map in use and package 0.3.0;
+otherwise, and while it is too dark, birds are followed the usual way. Zoom
+target, both deadbands and the lost timeout apply to it; a lost timeout below
+8.2 seconds counts as 8.2, because the camera delivers no usable picture while it
+moves and would otherwise give the bird up during its own moves. Cooldown, zoom
+speed and the near-focus zoom budget do not. A station that needs the near-focus
+budget should leave the switch off.
+
+With a package newer than 0.4.0 the camera is left alone while the bird is roughly in the
+middle: within a fifth of the picture's width and height from the centre. The deadband
+then only says how near to the centre a correction goes once one is needed; a deadband
+above 0.2 widens the zone as well. The camera zooms in as soon as the whole bird stays in
+the picture, also when it is not centred yet. If the bird is not seen for a while after
+that, the camera zooms out once and looks again before it goes home. A computer that
+analyses only one picture every two seconds does this about once per bird without need.
+
+With several birds in the picture the camera stays with the box nearest to the last one,
+not with the best score. It cannot tell birds apart: if the followed one leaves and
+another sits near, it goes on with that one.
+
+**While the switch is on, the camera returns to Home on the map (without a choice: the
+wide view), not to the overview preset**: from there a bird is followed at once. This holds for every return:
+after a bird, after Stop, the arrows, a guided test or a preset chosen by hand (also
+the overview preset itself), with **Return Overview**, and at the start of the app. A
+camera that is at home already does not move. If its position is not known yet, it
+waits up to 30 seconds for that. The overview preset is used once if there is no map,
+if the package cannot follow, or if the way home fails, for example in the dark.
+Without a preset the camera then stays where it is. Choosing another overview preset
+in the settings, the overview picture and the guided test still drive to the preset.
+
+After five minutes with the same bird the camera goes home and ignores that spot
+for ten minutes: nobody can tell a branch taken for a bird from a bird that stays.
+**Everything within about 5 degrees of it is ignored, other birds included**, and
+so is a real bird that sits there longer. Birds elsewhere are followed, and the
+patrol goes on. The pause doubles each time the five minutes are used up again, up to
+an hour. It ends early once the resting camera, at home or at a place of the patrol,
+has seen the spot empty for a minute. After an hour without trouble the spot starts
+with ten minutes again.
+
+Something that looks like a bird only from afar vanishes as soon as the camera turns
+or zooms in. Such runs add up, with the way home, to one budget of five minutes per
+spot; very short visits do as well, and so does a real bird that the detector no
+longer finds once the camera has zoomed in. A bird that stayed in view and then left
+costs nothing. Visits long enough for the camera to settle, with clear gaps between
+them, are therefore mostly followed; at a feeder with many short visits, or with birds
+that follow each other within seconds, the camera skips part of them. A false alarm
+that is found only now and then (in a third of the pictures or less, or for a few
+minutes with gaps) still looks like birds that come and go and keeps the camera busy;
+raise the detection threshold in that case.
+
+All this holds only with the switch on. The usual way follows a branch without end.
+
+Compared with the usual way, the camera moves much less and rarely loses a bird that
+stays. It starts a few seconds later, misses most short visits, and loses a bird that
+flies on: it then goes home and starts anew from there. Finding the position in a
+picture can take a small computer seconds.
+
+While a map setup runs, no bird is followed. While one is unfinished, birds are not
+followed either as long as this switch is on, neither with the map nor the usual way:
+the camera should stay where the setup goes on. This also holds for a station that has
+no map yet. Finish or discard the setup; if the camera was away from home, it goes
+back there then.
 
 ---
 
@@ -520,6 +750,7 @@ The Backup feature creates streaming `.tar.gz` archives for data migration.
 | Originals | ✅ Included | Original JPEG images with EXIF |
 | Derivatives | ❌ Excluded | Thumbnails and optimized versions (can be regenerated) |
 | Settings | ✅ Included | `settings.yaml` configuration |
+| Camera map | ✅ Included | Setup folders of the camera map with its places, shown only when one exists; without visit pictures and work files. WatchMyBirds 0.5.20 and older reject an archive that contains one, so switch "Camera Map" off if you may go back to such a version. The folder of a deleted camera is not included |
 
 ### Backup Policy
 

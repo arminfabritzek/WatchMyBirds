@@ -16,6 +16,9 @@ exercise only the postprocess decode + filter logic.
 from __future__ import annotations
 
 import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 
@@ -32,6 +35,10 @@ def _build_yolox_raw(boxes_xywh, obj_conf, cls_probs):
         arr[0, i, 4] = obj_conf[i]
         arr[0, i, 5 : 5 + c] = cls_probs[i]
     return arr
+
+
+def _audit_file(output: Path) -> Path:
+    return output / "logs" / f"suppressed-{datetime.now(UTC):%Y-%m-%d}.jsonl"
 
 
 def _make_v2_coco_model_with_suppression(suppressed=None, min_size=8.0):
@@ -137,7 +144,7 @@ def test_audit_log_written_for_each_suppressed_detection(monkeypatch, tmp_path):
     )
     assert dets == []
 
-    audit_path = tmp_path / "logs" / "suppressed.jsonl"
+    audit_path = _audit_file(tmp_path)
     assert audit_path.exists()
     lines = audit_path.read_text().strip().splitlines()
     assert len(lines) == 3
@@ -386,7 +393,7 @@ def test_suppression_short_circuits_before_other_filters(monkeypatch, tmp_path):
         iou_threshold=0.5,
     )
     assert dets == []
-    audit_path = tmp_path / "logs" / "suppressed.jsonl"
+    audit_path = _audit_file(tmp_path)
     # Suppression still logs even if downstream filters would have dropped
     # the box too — useful for debugging
     assert audit_path.exists()
@@ -419,7 +426,7 @@ def test_min_bbox_runs_after_suppression_so_unsuppressed_tiny_dropped_silently(
         iou_threshold=0.5,
     )
     assert dets == []
-    audit_path = tmp_path / "logs" / "suppressed.jsonl"
+    audit_path = _audit_file(tmp_path)
     assert not audit_path.exists()  # never wrote
 
 
@@ -507,7 +514,7 @@ def test_audit_skips_argmax_noise_below_scalar_floor(monkeypatch, tmp_path):
     )
     assert dets == []  # both suppressed, neither persists
 
-    audit_path = tmp_path / "logs" / "suppressed.jsonl"
+    audit_path = _audit_file(tmp_path)
     assert audit_path.exists()
     lines = audit_path.read_text().strip().splitlines()
     # Only the real (0.81) detection lands in the audit log; the 0.0006
@@ -516,3 +523,30 @@ def test_audit_skips_argmax_noise_below_scalar_floor(monkeypatch, tmp_path):
     entry = json.loads(lines[0])
     assert entry["class"] == "person"
     assert entry["od_confidence"] >= 0.30
+
+
+def test_audit_log_has_a_size_limit_and_goes_after_14_days(monkeypatch, tmp_path):
+    """The lines tell when people were there, so they must not pile up."""
+    import detectors.detector as detector_module
+    from config import get_config
+    from core.technical_storage import prune_temporary_files
+    from utils.path_manager import PathManager
+
+    monkeypatch.setitem(get_config(), "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(detector_module, "LOG_FILE_BYTES", 1000)
+    model = _make_v2_coco_model_with_suppression(suppressed=["person"], min_size=0.0)
+    boxes, scores = np.array([[100.0, 100.0, 80.0, 200.0]]), np.array([0.9])
+    for _ in range(20):
+        model._audit_suppressed(boxes, np.array([5]), scores, 1.0, 640, 640)
+    path = _audit_file(tmp_path)
+    assert 1000 <= path.stat().st_size < 1000 + 500
+
+    before_the_update = path.with_name("suppressed.jsonl")
+    before_the_update.write_text("{}")
+    now = datetime.now(UTC).timestamp()
+    for file, days in ((path, 13), (before_the_update, 15)):
+        os.utime(file, (now - days * 86400,) * 2)
+    prune_temporary_files(PathManager(str(tmp_path)), now)
+    assert path.exists() and not before_the_update.exists()
+    prune_temporary_files(PathManager(str(tmp_path)), now + 2 * 86400)
+    assert not path.exists()

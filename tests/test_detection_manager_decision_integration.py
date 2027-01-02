@@ -247,3 +247,61 @@ def test_notification_database_error_does_not_stop_processing(
         manager._processing_loop()
     assert manager.persistence_service.save_detection.call_count == 2
     assert service.pending_count == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "od_class", "state"),
+    [
+        (True, "bird", DecisionState.UNCERTAIN),
+        (False, "bird", DecisionState.CONFIRMED),
+        (RuntimeError("map"), "bird", DecisionState.CONFIRMED),
+        (True, "squirrel", DecisionState.UNCERTAIN),
+    ],
+)
+def test_false_alarm_area_only_sends_birds_to_review(
+    mock_detection_manager, monkeypatch, answer, od_class, state
+) -> None:
+    """The photo is always saved, whatever the camera map says."""
+    manager = mock_detection_manager
+    manager.classification_service.classify.return_value = ClassificationResult(
+        class_name="parus_major",
+        confidence=0.9,
+        model_id="test_model",
+        top_k_confidences=[0.9, 0.05, 0.03, 0.01, 0.01],
+    )
+    lookup = MagicMock(
+        side_effect=answer if isinstance(answer, Exception) else None,
+        return_value=answer,
+    )
+    monkeypatch.setattr(manager.ptz_map, "is_false_alarm_area", lookup)
+    captured = datetime.now()
+    manager.processing_queue.put(
+        {
+            "capture_time_precise": captured,
+            "original_frame": np.zeros((1000, 2000, 3), dtype=np.uint8),
+            "detection_info_list": [
+                {
+                    "x1": 500,
+                    "y1": 300,
+                    "x2": 700,
+                    "y2": 500,
+                    "confidence": 0.95,
+                    "class_name": od_class,
+                }
+            ],
+            "detection_time_ms": 100,
+            "sleep_time_ms": 10,
+        }
+    )
+    manager.stop_event.is_set = MagicMock(side_effect=[False, True])
+    manager._processing_loop()
+    saved = manager.persistence_service.save_detection.call_args[1]["detection"]
+    assert saved.decision_state == state
+    named = "FALSE_POSITIVE_REGION" in saved.decision_reasons
+    assert named == (answer is True and od_class == "bird")
+    if od_class == "bird":
+        when, box = lookup.call_args[0]
+        assert when == pytest.approx(captured.timestamp())
+        assert box == pytest.approx((0.25, 0.3, 0.1, 0.2))
+    else:
+        lookup.assert_not_called()

@@ -212,7 +212,9 @@ def cameras_use_route(camera_id: int):
             "Camera %s activated: mode=%s video_source=%s",
             _slv(camera_id),
             _slv(resolved["effective_mode"]),
-            _slv(hide_camera_address(resolved["video_source"])),
+            _slv(
+                hide_camera_address(resolved["video_source"], resolved["video_source"])
+            ),
         )
 
         return jsonify(

@@ -169,6 +169,7 @@ def stream_backup(
     include_originals: bool = True,
     include_derivatives: bool = False,
     include_settings: bool = True,
+    include_ptz_map: bool = True,
 ) -> Generator[bytes, None, None]:
     """
     Creates a streaming backup archive.
@@ -178,6 +179,7 @@ def stream_backup(
         include_originals: Include original images
         include_derivatives: Include derivative images
         include_settings: Include settings
+        include_ptz_map: Include camera maps
 
     Returns:
         Generator yielding bytes chunks of the archive
@@ -187,6 +189,7 @@ def stream_backup(
         include_originals=include_originals,
         include_derivatives=include_derivatives,
         include_settings=include_settings,
+        include_ptz_map=include_ptz_map,
     )
 
 

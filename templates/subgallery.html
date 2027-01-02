@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-{% from 'partials/tile_toolbox.html' import tile_toolbox %}
+{% from 'partials/tile_toolbox.html' import tile_toolbox, clip_marker %}
 {% set can_moderate = session.get('authenticated') %}
 {% set favorites_query = '&favorites=1' if favorites_only else '' %}
 <nav class="page-control-bar" role="navigation" aria-label="Gallery controls">
@@ -47,6 +47,7 @@
                     <img class="wm-tile__image" loading="lazy" src="{{ det.display_url }}" alt="{{ det.common_name }}"
                         data-thumb-src="{{ det.display_url }}" data-full-src="{{ det.full_url }}">
                 </button>
+                {{ clip_marker(det.clip) }}
             </div>
             {{ tile_toolbox(
             detection_id=det.detection_id,
@@ -55,7 +56,8 @@
             is_favorite=det.is_favorite|default(false),
             can_moderate=can_moderate,
             current_species=det.species_key or det.human_species_key or det.cls_class_name or det.od_class_name,
-            modal_target='#modal-species-' ~ det.detection_id
+            modal_target='#modal-species-' ~ det.detection_id,
+            clip=det.clip
             ) }}
 
             <div class="wm-tile__body">
@@ -82,7 +84,7 @@
   purely visual.
 #}
 {% macro render_obs(obs, can_moderate) -%}
-{% from 'partials/tile_toolbox.html' import tile_toolbox %}
+{% from 'partials/tile_toolbox.html' import tile_toolbox, clip_marker %}
 <div class="wm-tile wm-tile--interactive fade-in-item" id="observation-{{ obs.observation_id }}"
     data-detection-id="{{ obs.cover_detection.detection_id }}" data-batch-target="detection"
     data-batch-ids="{{ obs.detection_ids | join(',') }}"
@@ -101,6 +103,7 @@
         <span class="wm-tile__badge" title="{{ obs.photo_count }} photos in this observation">📸 {{
             obs.photo_count }}</span>
         {% endif %}
+        {{ clip_marker(obs.clip_photo.clip) }}
     </div>
     {{ tile_toolbox(
     detection_id=obs.cover_detection.detection_id,
@@ -109,7 +112,9 @@
     is_favorite=obs.cover_detection.is_favorite|default(false),
     can_moderate=can_moderate,
     current_species=obs.cover_detection.species_key or obs.cover_detection.human_species_key or obs.cover_detection.cls_class_name or obs.cover_detection.od_class_name,
-    modal_target='#modal-obs' ~ obs.observation_id ~ '-' ~ obs.cover_detection.detection_id
+    modal_target='#modal-obs' ~ obs.observation_id ~ '-' ~ obs.cover_detection.detection_id,
+    clip=obs.clip_photo.clip,
+    clip_modal_target='#modal-obs' ~ obs.observation_id ~ '-' ~ obs.clip_photo.detection_id
     ) }}
     <div class="wm-tile__body">
         <span class="wm-tile__name">{{ obs.common_name }}</span>
@@ -155,8 +160,10 @@
                 is_favorite=det.is_favorite|default(false),
                 can_moderate=can_moderate,
                 current_species=det.species_key or det.human_species_key or det.cls_class_name or det.od_class_name,
-                modal_target='#modal-obs' ~ obs.observation_id ~ '-' ~ det.detection_id
+                modal_target='#modal-obs' ~ obs.observation_id ~ '-' ~ det.detection_id,
+                clip=det.clip
                 ) }}
+                {{ clip_marker(det.clip) }}
             </div>
             <span class="obs-filmstrip__label">{{ det.formatted_time }} · {{ "%.0f"|format(det.score * 100)
                 }}%</span>
@@ -272,6 +279,7 @@ interactive_labels=true
 <script src="/assets/js/species_picker.js?v={{ asset_version }}"></script>
 <script src="/assets/js/gallery_utils.js?v={{ asset_version }}"></script>
 <script src="/assets/js/tile_actions.js?v={{ asset_version }}"></script>
+<script src="/assets/js/visit_clips.js?v={{ asset_version }}"></script>
 <script src="/assets/js/batch_actions.js?v={{ asset_version }}"></script>
 <script>
     const focusObservationId = {{ focus_observation_id | tojson }};

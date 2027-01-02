@@ -108,6 +108,8 @@ def recreate_observations_view(conn: sqlite3.Connection) -> None:
         LEFT JOIN sources s ON s.source_id = i.source_id
     ), evidence AS (
         SELECT *, CASE WHEN origin != 'automatic' THEN NULL
+            WHEN decision_reasons LIKE '%"FALSE_POSITIVE_REGION"%'
+                THEN 'False-alarm area on the camera map: check whether this is a bird'
             WHEN COALESCE(decision_state, '') != 'confirmed'
                 OR COALESCE(NULLIF(decision_level, ''), 'species') != 'species'
                 THEN 'Species uncertain: automatic decision is unresolved' ||

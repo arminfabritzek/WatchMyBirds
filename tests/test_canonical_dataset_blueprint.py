@@ -382,6 +382,7 @@ def test_backup_form_streams_selected_options_and_requires_csrf(
             "include_originals": False,
             "include_derivatives": True,
             "include_settings": False,
+            "include_ptz_map": True,
         }
     ]
 

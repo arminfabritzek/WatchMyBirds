@@ -12,6 +12,10 @@ from config import get_config, training_keep_choice
 
 DB_FILENAME = "images.db"
 SQLITE_MMAP_SIZE_BYTES = 2 * 1024 * 1024 * 1024
+# SQLite reuses the WAL file but never shrinks it, so one large transaction would
+# occupy the disk for good. Well above the automatic checkpoint at 4 MB, so that
+# everyday writes never pay for truncating and growing the file.
+WAL_FILE_LIMIT_BYTES = 32 * 1024 * 1024
 
 # Module-level cache: initialize schema once per database path.
 # Tests patch OUTPUT_DIR, so schema init must be keyed by db path (not process-global).
@@ -45,6 +49,7 @@ def get_connection() -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=15000;")
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute(f"PRAGMA journal_size_limit={WAL_FILE_LIMIT_BYTES};")
     conn.execute("PRAGMA foreign_keys=ON;")
     # Keep the DB resident in memory rather
     # than re-reading pages from disk on every query. Originally proposed
@@ -490,6 +495,13 @@ def _init_schema(
     _init_station_event_review_schema(conn)
     _init_station_runtime_schema(conn)
     _init_photo_thinning_schema(conn)
+    from utils.db.ptz_views import init_ptz_view_schema
+
+    init_ptz_view_schema(conn)
+
+    from utils.db.ptz_regions import init_ptz_region_schema
+
+    init_ptz_region_schema(conn)
     from core.guest_answers_core import init_guest_answer_schema
 
     # Quiz answers from logged-out visitors, apart from the owner's labels.
@@ -502,6 +514,13 @@ def _init_schema(
 
     # Personal photo scorer: features, scorer history and score provenance.
     init_photo_preference_schema(conn)
+    from core.person_filter import init_person_filter_schema
+
+    # Daily number of bird frames discarded because of a person.
+    init_person_filter_schema(conn)
+    from core.visit_clips import init_visit_clips_schema
+
+    init_visit_clips_schema(conn)
 
     from utils.db.observations import recreate_observations_view
 

@@ -38,6 +38,7 @@ CSV_HEADERS = [
     "ffmpeg_count",
     "ffmpeg_rss_mb",
     "app_total_rss_mb",
+    "process_private_mb",
 ]
 
 # Throttled state bit definitions (from vcgencmd get_throttled)
@@ -229,6 +230,7 @@ class SystemMonitor:
         fd_count = -1
         thread_count = -1
         process_rss_mb = 0.0
+        process_private_mb = 0.0
         try:
             with self._process.oneshot():
                 try:
@@ -237,7 +239,12 @@ class SystemMonitor:
                     # num_fds is Linux/macOS only; some psutil builds drop it.
                     fd_count = -1
                 thread_count = self._process.num_threads()
-                process_rss_mb = self._process.memory_info().rss / (1024 * 1024)
+                memory = self._process.memory_info()
+                process_rss_mb = memory.rss / (1024 * 1024)
+                # RSS counts every database page that was read through mmap; the
+                # system can take those back. Only Linux tells them apart.
+                shared = getattr(memory, "shared", 0)
+                process_private_mb = (memory.rss - shared) / (1024 * 1024)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             # Process vanished or sandboxed; report defaults.
             pass
@@ -296,6 +303,7 @@ class SystemMonitor:
             "ffmpeg_count": ffmpeg_count,
             "ffmpeg_rss_mb": round(ffmpeg_rss_mb, 1),
             "app_total_rss_mb": round(process_rss_mb + children_rss_mb, 1),
+            "process_private_mb": round(process_private_mb, 1),
         }
 
         if self._is_rpi:
@@ -330,6 +338,7 @@ class SystemMonitor:
                     sample.get("ffmpeg_count", 0),
                     sample.get("ffmpeg_rss_mb", 0),
                     sample.get("app_total_rss_mb", 0),
+                    sample.get("process_private_mb", 0),
                 ]
             )
             f.flush()

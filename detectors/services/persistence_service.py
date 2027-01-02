@@ -6,6 +6,7 @@ Extracts persistence logic from DetectionManager for independent operation.
 """
 
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -129,6 +130,7 @@ class PersistenceService(PersistenceInterface):
         self,
         output_dir: str | None = None,
         ptz_controller: Any | None = None,
+        map_position: Callable[[float], dict[str, Any]] | None = None,
     ) -> None:
         """
         Initialize the persistence service.
@@ -140,6 +142,8 @@ class PersistenceService(PersistenceInterface):
                 the new images row (preset token, zone, state). When None,
                 PTZ columns stay NULL — correct for non-PTZ deployments,
                 ingest pipelines, and unit tests.
+            map_position: Optional lookup from capture time to the camera
+                map position columns of the images row.
         """
         self._config = get_config()
         self._output_dir = output_dir or self._config["OUTPUT_DIR"]
@@ -147,6 +151,7 @@ class PersistenceService(PersistenceInterface):
         self._db_conn = get_connection()
         self._crop_service = CropService()
         self._ptz_controller = ptz_controller
+        self._map_position = map_position
         self.storage_pressure = StoragePressure(self._output_dir)
 
     def close(self) -> None:
@@ -248,6 +253,17 @@ class PersistenceService(PersistenceInterface):
                     ptz_snapshot = empty_ptz_snapshot()
             else:
                 ptz_snapshot = empty_ptz_snapshot()
+
+            # Unlike the state above, the map position is the one valid when
+            # the photo was taken, not when it is saved.
+            if self._map_position is not None:
+                try:
+                    ptz_snapshot = {
+                        **ptz_snapshot,
+                        **self._map_position(capture_time.timestamp()),
+                    }
+                except Exception as exc:  # noqa: BLE001 — never block image save on PTZ
+                    logger.warning(f"Map position failed, recording NULL: {exc}")
 
             # Insert database record
             insert_image(

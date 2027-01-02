@@ -21,6 +21,7 @@ from contextlib import nullcontext
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
@@ -245,6 +246,17 @@ def test_index_renders_stream_template_with_expected_context_keys(seeded_client)
     assert context["current_path"] == "/"
     assert context["today_iso"] == today_iso
     assert context["image_width"] == 150
+
+
+def test_page_opens_in_the_format_of_the_camera(seeded_client, monkeypatch):
+    from web.blueprints import index
+
+    client, _ = seeded_client
+    manager = index._detection_manager
+    for frame, aspect in ((np.zeros((3, 4, 3)), 1.333333), (None, None)):
+        monkeypatch.setattr(manager, "get_display_frame", lambda frame=frame: frame)
+        _, captured = _capture_index_context(client)
+        assert captured["context"]["live_aspect"] == aspect
 
 
 def test_index_context_collection_shapes(seeded_client):

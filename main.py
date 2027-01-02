@@ -18,17 +18,13 @@ from config import (
 )
 from logging_config import get_logger
 from utils.cpu_limiter import restrict_to_cpus
-from utils.log_safety import hide_camera_address
+from utils.log_safety import config_for_log, hide_camera_address
+from utils.process_memory import return_large_buffers
 from utils.system_monitor import SystemMonitor
 from utils.telegram_notifier import send_telegram_message
 from web.web_interface import create_web_interface
 
 logger = get_logger(__name__)
-
-# Keys whose values must never reach the log, even at debug level.
-_SENSITIVE_CONFIG_KEYS = frozenset(
-    {"EDIT_PASSWORD", "SECRET_KEY", "TELEGRAM_BOT_TOKEN"}
-)
 
 
 def _detect_runtime_environment():
@@ -75,6 +71,8 @@ def _create_runtime():
     This function is intentionally not run on module import so multiprocessing
     worker imports (e.g. __mp_main__) do not start duplicate app instances.
     """
+    # First, because glibc raises its own limit with the first large buffer freed.
+    return_large_buffers()
     config = get_config()
     ensure_app_directories(config)
     _log_restart_marker()
@@ -98,20 +96,12 @@ def _create_runtime():
     logger.info(
         "STREAM_SOURCE stream_mode=%s video_source=%s reason=%s",
         resolved["effective_mode"],
-        hide_camera_address(resolved["video_source"]),
+        hide_camera_address(resolved["video_source"], resolved["video_source"]),
         resolved["reason"],
     )
 
     logger.info(f"Debug mode is {'enabled' if debug_mode else 'disabled'}.")
-    _redacted_config = {
-        k: "***"
-        if k in _SENSITIVE_CONFIG_KEYS
-        else hide_camera_address(v, v)
-        if isinstance(v, str)
-        else v
-        for k, v in config.items()
-    }
-    logger.debug(f"Configuration: {json.dumps(_redacted_config, indent=2)}")
+    logger.debug(f"Configuration: {json.dumps(config_for_log(config), indent=2)}")
 
     # Security Audit Warning
     if config.get("EDIT_PASSWORD") == "watchmybirds":
@@ -232,6 +222,7 @@ def _create_runtime():
         )
         from web.services.nightly_jobs import (
             AestheticTaggerJob,
+            ClipsJob,
             CropResolutionJob,
             PhotoFeaturesJob,
             RetentionJob,
@@ -247,6 +238,8 @@ def _create_runtime():
         register_job(SpeciesBoardJob())
         # Registered after the scoring jobs: it waits for them each night.
         register_job(ThinningJob())
+        # After thinning, which can remove photos that clips belong to.
+        register_job(ClipsJob())
         # Last: fills the rest of the night and gives way to the jobs above.
         register_job(PhotoFeaturesJob())
 

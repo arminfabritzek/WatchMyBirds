@@ -5,6 +5,7 @@ import os
 import random
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from flask import send_from_directory
 
@@ -829,6 +830,20 @@ def _named_notice(notice: dict | None) -> dict | None:
         for example in notice["examples"]:
             example["name"] = get_common_name(example["species"])
     return notice
+
+
+def live_picture_aspect(detection_manager: Any) -> float | None:
+    """Width / height of the newest camera frame; None before the first one.
+
+    The page then opens with the right shape instead of changing it later.
+    """
+    # The local development server has no camera and no detection manager.
+    newest = getattr(detection_manager, "get_display_frame", None)
+    frame = newest() if newest else None
+    shape = getattr(frame, "shape", None)
+    if not isinstance(shape, tuple) or len(shape) < 2 or not all(shape[:2]):
+        return None
+    return round(shape[1] / shape[0], 6)
 
 
 def photo_choice_view() -> dict:

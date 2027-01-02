@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Camera map - WatchMyBirds{% endblock %}
+{% block head %}
+{# Before appbar.html runs its read-only poller: see stream.html. #}
+<script>window.__streamPageOwnsAutoCam = true;</script>
+{% endblock %}
+{% block content %}
+<div class="camera-page">
+    <h1 class="visually-hidden">Camera</h1>
+    {% with with_row=false %}{% include 'partials/live_picture.html' %}{% endwith %}
+    {% include 'partials/camera_map.html' %}
+    {% include 'partials/camera_map_birds.html' %}
+    <nav class="camera-page__more" aria-label="More about the camera map">
+        <a class="btn btn--secondary" href="{{ url_for('ptz_map_build.camera_map_setup_page') }}">Camera map setup</a>
+        {% if learning %}
+        <a class="btn btn--secondary" href="{{ url_for('ptz_map_build.camera_map_learning_page') }}">Automatic map improvement</a>
+        {% endif %}
+    </nav>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/assets/js/gallery_utils.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/tracking_overlay.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/camera_status.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/camera_map.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/camera_map_places.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/camera_map_birds.js?v={{ asset_version }}" defer></script>
+<script src="/assets/js/camera_map_areas.js?v={{ asset_version }}" defer></script>
+{% endblock %}

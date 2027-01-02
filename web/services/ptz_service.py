@@ -40,8 +40,8 @@ def move(
     )
 
 
-def stop(camera_id: int) -> None:
-    ptz_core.stop(camera_id)
+def stop(camera_id: int, *, release: bool = False) -> None:
+    ptz_core.stop(camera_id, release=release)
 
 
 def get_focus_capabilities(camera_id: int) -> dict[str, Any]:

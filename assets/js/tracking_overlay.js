@@ -54,6 +54,8 @@
         if (on === enabled) return;
         enabled = on;
         canvas.hidden = !on;
+        // The page only sizes a visible canvas, so it has to do it now.
+        if (on) window.dispatchEvent(new Event("wmb:overlay-shown"));
         if (!on) {
             tgt = null;
             cur = null;

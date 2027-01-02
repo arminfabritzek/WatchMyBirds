@@ -5,17 +5,21 @@ The controller consumes lightweight detection signals and queues PTZ commands
 for a background worker so object detection never waits on ONVIF I/O.
 """
 
+import math
 import queue
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from core import ptz_core
+from core import ptz_core, ptz_owner
 from detectors.od_classes import is_bird_od_class
 from logging_config import get_logger
+
+if TYPE_CHECKING:
+    from core.ptz_map_follow import MapFollow
 
 logger = get_logger(__name__)
 
@@ -68,6 +72,8 @@ class PtzCommand:
     # so a newer enqueue is never clobbered by a stale failure.
     rollback_preset: str = ""
     rollback_zone: str = ""
+    # A user's "return to overview" click runs on the same worker as following.
+    owner: ptz_owner.Owner = ptz_owner.Owner.FOLLOW
 
 
 class AutoPtzController:
@@ -137,6 +143,16 @@ class AutoPtzController:
         # overview goto re-establishes a known wide-angle baseline.
         # Safer than guessing; clears on overview goto.
         self._zoom_in_locked_until_overview: bool = False
+        # Following with the camera map, used only with the setting
+        # ``follow_with_map``; without a map everything here works as ever.
+        self._map_follow: MapFollow | None = None
+        # The way home was due while an unfinished map setup needed the camera where
+        # it is. The state is "idle" until then: not at the overview, but nothing
+        # that holds back the patrol.
+        self._home_owed = False
+        # Counts the ways home with the map; whatever replaces one counts as well, so
+        # that the end of an old one changes nothing.
+        self._home_run = 0
 
         self._worker: threading.Thread | None = None
         if worker_enabled:
@@ -158,6 +174,7 @@ class AutoPtzController:
         frame_shape: tuple[int, ...],
         detections: list[dict[str, Any]],
         min_confidence: float = 0.0,
+        received_monotonic: float | None = None,
     ) -> None:
         """Process a frame's detections and optionally move the camera.
 
@@ -255,9 +272,23 @@ class AutoPtzController:
                 self.handle_no_detection()
                 return
 
+        if self._map_follow is not None and config["follow_with_map"]:
+            detections = self._without_ignored(
+                frame_shape, detections, received_monotonic
+            )
         target = self._select_target(frame_shape=frame_shape, detections=detections)
         if not target:
-            self.handle_no_detection()
+            # There was something, so nobody saw an empty spot.
+            self.handle_no_detection(searched=False)
+            return
+
+        if self._followed_with_map(
+            config=config,
+            camera=camera,
+            target=target,
+            frame_shape=frame_shape,
+            received_monotonic=received_monotonic,
+        ):
             return
 
         self._record_target_observation(
@@ -275,6 +306,277 @@ class AutoPtzController:
             frame_shape=frame_shape,
             detections=detections,
         )
+
+    # ------------------------------------------------------------------
+    # Following with the camera map (core/ptz_map_follow.py)
+    # ------------------------------------------------------------------
+
+    def use_map(self, map_follow: "MapFollow") -> None:
+        self._map_follow = map_follow
+        map_follow.on_end = self._map_follow_ended
+        map_follow.allowed = self._map_follow_allowed
+
+    def _map_follow_allowed(self) -> bool:
+        if self.is_paused()[0]:
+            return False
+        camera = self._camera_provider()
+        config = ptz_core.normalize_ptz_config((camera or {}).get("ptz"))
+        return bool(config["enabled"] and config["follow_with_map"])
+
+    def _without_ignored(
+        self,
+        frame_shape: tuple[int, ...],
+        detections: list[dict[str, Any]],
+        received_monotonic: float | None,
+    ) -> list[dict[str, Any]]:
+        """Drop empty boxes, and those at a spot that was followed for too long. While a
+        bird is followed only the box nearest to its last one is left: the best score
+        would jump between two birds that sit side by side."""
+        from core.ptz_map_follow import Sighting
+
+        map_follow = self._map_follow
+        assert map_follow is not None
+        received = self._clock() if received_monotonic is None else received_monotonic
+        height, width = frame_shape[:2]
+        usable: list[tuple[dict[str, Any], Sighting]] = []
+        for detection in detections:
+            try:
+                x0, y0, x1, y1 = (float(detection[k]) for k in ("x1", "y1", "x2", "y2"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            box = (max(0.0, x0), max(0.0, y0), min(width, x1), min(height, y1))
+            # The package refuses such a box.
+            finite = all(map(math.isfinite, (x0, y0, x1, y1)))
+            if not (finite and box[0] < box[2] and box[1] < box[3]):
+                continue
+            usable.append((detection, Sighting(box, frame_shape, received)))
+        worth = map_follow.worth_following([sighting for _, sighting in usable])
+        kept = [pair for pair, keep in zip(usable, worth, strict=True) if keep]
+        birds = [
+            pair
+            for pair in kept
+            if is_bird_od_class(str(pair[0].get("class_name") or "bird"))
+        ]
+        if len(birds) > 1:
+            nearest = map_follow.nearest([sighting for _, sighting in birds])
+            if nearest is not None:
+                return [birds[nearest][0]]
+        return [detection for detection, _ in kept]
+
+    def _followed_with_map(
+        self,
+        *,
+        config: dict[str, Any],
+        camera: dict[str, Any],
+        target: tuple[float, float, float, tuple[float, float, float, float]],
+        frame_shape: tuple[int, ...],
+        received_monotonic: float | None,
+    ) -> bool:
+        """Hand the bird to the camera map; False: follow it the usual way."""
+        map_follow = self._map_follow
+        if map_follow is None:
+            return False
+        if not config["follow_with_map"]:
+            if not map_follow.running:
+                return False
+            map_follow.stop()  # switched off just now; it still drives home
+            return True
+        from core.ptz_map_follow import Sighting
+
+        center_x, center_y, _confidence, bbox = target
+        height, width = frame_shape[:2]
+        x, y, box_width, box_height = bbox
+        now = self._clock()
+        state = map_follow.bird_seen(
+            int(camera["id"]),
+            Sighting(
+                box=(
+                    x * width,
+                    y * height,
+                    (x + box_width) * width,
+                    (y + box_height) * height,
+                ),
+                frame_shape=frame_shape,
+                received_monotonic=now
+                if received_monotonic is None
+                else received_monotonic,
+            ),
+            config,
+        )
+        if state is None:
+            return False
+        if state == "waiting":
+            return True
+        with self._lock:
+            self._last_error = ""
+            self._last_zone = "follow"
+            self._last_preset = ""
+            self._manual_view_until = 0.0
+            if state == "returning":
+                self._state = "returning"
+                self._last_target_bbox = None
+            else:
+                self._state = "tracking"
+                self._last_seen_mono = now
+                self._last_target_center = (center_x, center_y)
+                self._last_target_bbox = bbox
+        return True
+
+    def _map_follow_misses_bird(self) -> bool:
+        """A frame without a bird while the camera map follows one."""
+        map_follow = self._map_follow
+        if map_follow is None:
+            return False
+        if not map_follow.running:
+            return False
+        map_follow.nothing_seen()
+        returning = map_follow.returning
+        with self._lock:
+            if returning:
+                self._state = "returning"
+                self._last_target_bbox = None
+            elif self._state == "tracking":
+                self._state = "lost_grace"
+        return True
+
+    def _map_follow_ended(self, outcome: str, moved: bool) -> None:
+        """Runs in the thread of the drive, after it gave the camera back."""
+        at_home = outcome in ("home", "home_after_error")
+        camera = self._camera_provider()
+        config = ptz_core.normalize_ptz_config((camera or {}).get("ptz"))
+        now = self._clock()
+        with self._lock:
+            if at_home:
+                self._state = self._last_zone = "overview"
+                self._last_target_bbox = None
+                self._zoom_in_budget_used_sec = 0.0
+                self._zoom_in_locked_until_overview = False
+            # Else whoever took the camera over has set its own state already.
+            elif self._last_zone == "follow":
+                # Nobody brings the camera home now, so it returns to the overview
+                # like after the arrows: some time after the last look at it.
+                self._state = "lost_grace"
+                self._last_zone = ""
+                self._last_target_bbox = None
+                self._last_seen_mono = now
+                if outcome == "stopped":
+                    self._manual_view_until = now + float(config["manual_view_sec"])
+                if moved:
+                    self._zoom_in_locked_until_overview = True
+        if moved and not at_home and outcome != "stopped":
+            # The map did not bring the camera home. If it tried, only the camera's
+            # own preset is left.
+            missed = outcome == "home_missed"
+            self.return_to_overview(by_map=not missed or self._night_holds(camera))
+
+    def _night_holds(self, camera: dict[str, Any] | None) -> bool:
+        """The way home failed for want of light and is taken in the morning."""
+        map_follow = self._map_follow
+        return (
+            map_follow is not None
+            and camera is not None
+            and map_follow.waits_for_light(int(camera["id"]))
+        )
+
+    @property
+    def waits_for_light(self) -> bool:
+        """A return is due and waits for the morning."""
+        return self._map_follow is not None and self._map_follow.return_postponed
+
+    def _is_switched_on(self) -> bool:
+        camera = self._camera_provider()
+        config = ptz_core.normalize_ptz_config((camera or {}).get("ptz"))
+        return camera is not None and bool(config.get("enabled"))
+
+    def _map_leads_home(self, config: dict[str, Any], camera_id: int) -> bool:
+        """With the switch on the camera returns to the home view of the map: from
+        there a bird is followed at once, and the preset may look anywhere."""
+        map_follow = self._map_follow
+        if map_follow is None or not self._returns_by_map(config, camera_id):
+            return False
+        return map_follow.can_go_home(camera_id)
+
+    def _returns_by_map(self, config: dict[str, Any], camera_id: int) -> bool:
+        """Also with the switch off, if the user chose a Home on the map."""
+        map_follow = self._map_follow
+        return map_follow is not None and (
+            config["follow_with_map"] or map_follow.has_home(camera_id)
+        )
+
+    def _has_home(self, camera: dict[str, Any]) -> bool:
+        map_follow = self._map_follow
+        return map_follow is not None and map_follow.has_home(int(camera["id"]))
+
+    def _go_home_by_map(self, camera_id: int, *, by_user: bool = False) -> None:
+        map_follow = self._map_follow
+        assert map_follow is not None
+        with self._lock:
+            self._home_run += 1
+            run = self._home_run
+            self._state = "returning"
+            self._home_owed = False
+            self._manual_view_until = 0.0
+            self._last_preset = ""
+            self._last_zone = "overview"
+            self._last_target_bbox = None
+            self._target_motion_samples.clear()
+            self._reset_lost_search_locked()
+        # The start of the app asks for a return also while Auto PTZ is off.
+        was_on = self._is_switched_on()
+
+        def wanted() -> bool:
+            nonlocal was_on
+            if run != self._home_run:
+                return False
+            if not map_follow.return_postponed:
+                return True
+            # Switched off since then: nothing may move in the morning.
+            is_on = self._is_switched_on()
+            if was_on and not is_on:
+                return False
+            was_on = is_on
+            # While it waits for light a bird may be followed; losing that one asks anew.
+            return self._state == "returning"
+
+        map_follow.go_home(
+            camera_id,
+            wanted,
+            lambda outcome, moved: self._map_home_ended(run, outcome, moved),
+            by_user=by_user,
+        )
+
+    def _map_home_ended(self, run: int, outcome: str, moved: bool) -> None:
+        camera = self._camera_provider()
+        config = ptz_core.normalize_ptz_config((camera or {}).get("ptz"))
+        now = self._clock()
+        with self._lock:
+            if run != self._home_run:
+                return  # something newer moves the camera
+            returning = self._state == "returning"
+            if outcome in ("home", "patrol"):  # a patrol ends at home, too
+                if returning:
+                    self._state = "overview"
+                self._zoom_in_budget_used_sec = 0.0
+                self._zoom_in_locked_until_overview = False
+                return
+            if outcome == "let_go":
+                if returning:
+                    self._state = "idle"
+                self._zoom_in_locked_until_overview = True
+                return
+            if outcome == "stopped":
+                # As after a Stop while following: it returns some time later.
+                if returning:
+                    self._state = "lost_grace"
+                    self._last_zone = ""
+                    self._last_seen_mono = now
+                    self._manual_view_until = now + float(config["manual_view_sec"])
+                if moved:
+                    self._zoom_in_locked_until_overview = True
+                return
+        logger.info("No way home with the camera map: %s", outcome)
+        # Also with Auto PTZ off: the start of the app asks for it then.
+        self.return_to_overview(allow_disabled=True, by_map=False)
 
     def _handle_detections_follow(
         self,
@@ -366,6 +668,10 @@ class AutoPtzController:
         # The exact post-manual zoom position is unknown without
         # absolute feedback, so refusing to zoom is the only honest
         # option.
+        if self._map_follow is not None and self._map_follow.waits_zoomed_in():
+            # The zoom budget counts from the widest view, and this is not one.
+            with self._lock:
+                self._zoom_in_locked_until_overview = True
         budget_sec = float(config.get("follow_zoom_max_burst_sec", 0.0) or 0.0)
         if zoom > 0.0:
             with self._lock:
@@ -687,12 +993,20 @@ class AutoPtzController:
         self._lost_search_velocity = None
         self._predicted_target_center = None
 
-    def handle_no_detection(self) -> None:
+    def handle_no_detection(self, *, searched: bool = True) -> None:
+        """A frame without a bird to follow. ``searched``: the detector looked at it
+        and found none; without motion it does not look."""
         with self._lock:
             # External pause owns the camera — no auto-return either.
             if self._external_pause_reason:
                 return
-            if self._state not in {"tracking", "lost_grace"}:
+        if searched and self._map_follow is not None:
+            self._map_follow.saw_nothing()
+        if self._map_follow_misses_bird():
+            return
+        with self._lock:
+            home_owed = self._home_owed and self._state == "idle"
+            if self._state not in {"tracking", "lost_grace"} and not home_owed:
                 return
             was_tracking = self._state == "tracking"
             predictive_search_active = self._lost_search_started_mono > 0
@@ -735,6 +1049,20 @@ class AutoPtzController:
             # Deadline reached — clear the manual override before firing.
             self._manual_view_until = 0.0
 
+        map_follow = self._map_follow
+        by_map = self._returns_by_map(config, int(camera["id"]))
+        if by_map and map_follow and map_follow.setup_waits():
+            # An unfinished map setup needs the camera where it is.
+            self._update_status(state="idle")
+            with self._lock:
+                self._home_owed = True
+                self._last_target_bbox = None
+            return
+
+        if self._map_leads_home(config, int(camera["id"])):
+            self._go_home_by_map(int(camera["id"]))
+            return
+
         overview = str(config.get("overview_preset") or "")
         if not overview:
             self._update_status(state="idle", error="Overview preset is not configured")
@@ -758,6 +1086,7 @@ class AutoPtzController:
         lost_cd = float(config.get("lost_timeout_sec") or 6.0)
         with self._lock:
             self._state = "returning"
+            self._home_owed = False
             self._last_preset = overview
             self._last_zone = "overview"
             # Returning to overview — no current target, drop the overlay box.
@@ -792,15 +1121,18 @@ class AutoPtzController:
         config = ptz_core.normalize_ptz_config((camera or {}).get("ptz"))
         overview = str(config.get("overview_preset") or "")
         auto_enabled = bool(config.get("enabled"))
+        # Where the map leads home, the overview is a preset like any other.
+        by_map = camera is not None and self._map_leads_home(config, int(camera["id"]))
         seeds_manual_grace = (
             auto_enabled
-            and overview
-            and preset_token != overview
+            and (by_map or (overview and preset_token != overview))
             and camera is not None
         )
 
         now = self._clock()
         with self._lock:
+            self._home_run += 1
+            self._home_owed = False
             self._last_preset = str(preset_token)
             self._last_zone = "manual"
             self._target_motion_samples.clear()
@@ -891,8 +1223,8 @@ class AutoPtzController:
         quiet while the operator is steering, and the deadline only
         starts ticking down after the operator releases the button.
 
-        No-op when auto-PTZ is disabled or no overview preset exists
-        (without an overview to return to, there's nothing to gate).
+        No-op when auto-PTZ is disabled or there is nowhere to return to: no
+        overview preset, and no camera map that leads home.
         """
         camera = self._camera_provider()
         if not camera:
@@ -900,7 +1232,9 @@ class AutoPtzController:
         config = ptz_core.normalize_ptz_config(camera.get("ptz"))
         if not config.get("enabled"):
             return
-        if not str(config.get("overview_preset") or ""):
+        if not str(config.get("overview_preset") or "") and not self._map_leads_home(
+            config, int(camera["id"])
+        ):
             return
 
         now = self._clock()
@@ -917,6 +1251,7 @@ class AutoPtzController:
             # triggered auto-return would silently swallow the manual
             # joystick presses for several seconds.
             self._lost_cooldown_until = 0.0
+            self._home_run += 1
             # Operator-controlled motion: zoom position is now unknown
             # without absolute feedback. Lock follow-mode zoom-in until
             # an overview goto re-establishes the wide-angle baseline.
@@ -988,6 +1323,8 @@ class AutoPtzController:
                 self._reset_lost_search_locked()
         if not was_paused:
             logger.info("AutoPtzController paused (reason=%s)", reason_str)
+            if self._map_follow is not None:
+                self._map_follow.let_go()
         return not was_paused
 
     def resume_from_external(self) -> bool:
@@ -1039,35 +1376,59 @@ class AutoPtzController:
             self._manual_view_until = now + float(view_sec)
             self._state = "lost_grace"
 
-    def return_to_overview(self, *, allow_disabled: bool = False) -> bool:
+    def return_to_overview(
+        self,
+        *,
+        allow_disabled: bool = False,
+        by_user: bool = False,
+        by_map: bool = True,
+    ) -> bool:
+        """To the home view of the camera map if birds are followed with it, else to
+        the overview preset. ``by_map=False``: the map has just failed."""
         # allow_disabled=True is the boot-time "hardware reset" path: even
         # when the operator has Auto-Tracking switched off, we still want
         # the lens parked at the configured overview preset after every
-        # app.service restart. Tracking-loop callers leave the default.
+        # app.service restart. The home button works then as well. Tracking-loop
+        # callers leave the default.
         camera = self._camera_provider()
-        if not camera and allow_disabled:
+        if not camera and (allow_disabled or by_user):
             try:
                 camera = ptz_core.find_any_ptz_camera()
             except Exception:
+                camera = None
+            # Switched off, "Return Overview" does nothing unless a Home is chosen.
+            if camera and not allow_disabled and not self._has_home(camera):
                 camera = None
         if not camera:
             self._set_idle("No enabled PTZ camera matches the active stream")
             return False
 
         config = ptz_core.normalize_ptz_config(camera.get("ptz"))
+        if by_map and self._map_leads_home(config, int(camera["id"])):
+            if by_user and self._map_follow is not None:
+                self._map_follow.let_go()
+            self._go_home_by_map(int(camera["id"]), by_user=by_user)
+            return True
         overview = str(config.get("overview_preset") or "")
         if not overview:
             self._update_status(state="idle", error="Overview preset is not configured")
             return False
 
+        if by_user and self._map_follow is not None:
+            self._map_follow.let_go()
         self._enqueue(
             PtzCommand(
-                action="goto", camera_id=int(camera["id"]), preset_token=overview
+                action="goto",
+                camera_id=int(camera["id"]),
+                preset_token=overview,
+                owner=ptz_owner.Owner.USER if by_user else ptz_owner.Owner.FOLLOW,
             )
         )
         now = self._clock()
         with self._lock:
+            self._home_run += 1
             self._state = "returning"
+            self._home_owed = False
             self._last_preset = overview
             self._last_zone = "overview"
             # Returning to overview — no current target, drop the overlay box.
@@ -1123,6 +1484,11 @@ class AutoPtzController:
             }
         if camera:
             config = ptz_core.normalize_ptz_config(camera.get("ptz"))
+            # The home button goes there instead of to the overview preset.
+            status["home_on_map"] = (
+                self._map_follow is not None
+                and self._map_follow.has_home(int(camera["id"]))
+            )
             status["prediction_active"] = bool(
                 state == "lost_grace"
                 and status["predicted_target_center"] is not None
@@ -1277,6 +1643,11 @@ class AutoPtzController:
                         command.preset_token,
                     )
                 return
+            except ptz_owner.LeaseRefused as exc:
+                # Someone else has the camera: normal, and a replay would be stale.
+                logger.info("Auto PTZ command skipped: %s", exc)
+                self._on_command_failed(command, exc)
+                return
             except Exception as exc:
                 if attempt >= retries:
                     logger.error(
@@ -1332,12 +1703,13 @@ class AutoPtzController:
                 self._last_zone = command.rollback_zone
 
     def _run_command(self, command: PtzCommand) -> None:
-        if command.action == "goto":
-            ptz_core.goto_preset(command.camera_id, command.preset_token)
-        elif command.action == "move":
-            self._run_move_with_burst(command)
-        elif command.action == "stop":
-            ptz_core.stop(command.camera_id)
+        with ptz_owner.acting_as(command.owner):
+            if command.action == "goto":
+                ptz_core.goto_preset(command.camera_id, command.preset_token)
+            elif command.action == "move":
+                self._run_move_with_burst(command)
+            elif command.action == "stop":
+                ptz_core.stop(command.camera_id)
 
     def _run_move_with_burst(self, command: PtzCommand) -> None:
         """Issue an optionally manual-tuned move N times back-to-back.
@@ -1472,8 +1844,11 @@ class AutoPtzController:
         return max(1, int(round(command.duration_ms * mult)))
 
     def _set_idle(self, error: str = "") -> None:
+        if self._map_follow is not None:
+            self._map_follow.stop()
         with self._lock:
             self._state = "idle"
+            self._home_owed = False
             self._last_error = error
             # No current target in idle — drop the overlay box.
             self._last_target_bbox = None
@@ -1489,6 +1864,7 @@ class AutoPtzController:
     ) -> None:
         with self._lock:
             self._state = state
+            self._home_owed = False
             self._last_error = error
             if target_center is not None:
                 self._last_target_center = target_center

@@ -19,18 +19,20 @@ function setup(initial, reply = async () => ({ok: true, json: async () => status
     const timers = new Map();
     const documentEvents = {};
     const windowEvents = {};
+    const shown = [];
     const canvas = {hidden: false, getContext: () => ({clearRect() {}})};
     let sequence = 0;
     const document = {hidden: false, getElementById: () => canvas,
         addEventListener(name, callback) { documentEvents[name] = callback; }};
     const window = {wmbPtzStatus: initial, requestAnimationFrame() {},
-        addEventListener(name, callback) { windowEvents[name] = callback; }};
-    vm.runInNewContext(source, {document, window, performance: {now: () => 0},
+        addEventListener(name, callback) { windowEvents[name] = callback; },
+        dispatchEvent(event) { shown.push([event.type, canvas.hidden]); }};
+    vm.runInNewContext(source, {document, window, Event, performance: {now: () => 0},
         setTimeout(callback, delay) { timers.set(++sequence, {callback, delay}); return sequence; },
         clearTimeout(id) { timers.delete(id); },
         fetch(url, options) { calls.push({url, options}); return reply(); },
     });
-    return {calls, timers, document, canvas,
+    return {calls, timers, document, canvas, shown,
         publish(data) { windowEvents['wmb:ptz-status']({detail: data}); },
         visibility(hidden) { document.hidden = hidden; documentEvents.visibilitychange(); },
         async nextPoll() {
@@ -136,3 +138,16 @@ for (const [name, reply] of [
         assert.equal(state.timers.size, 1);
     });
 }
+
+test('switching Auto Cam on later tells the page to size the canvas, once it is visible', () => {
+    const state = setup(status(false));
+    assert.deepEqual(state.shown, []);
+    state.publish(status());
+    state.publish(status());
+    assert.deepEqual(state.shown, [['wmb:overlay-shown', false]]);
+    state.publish(status(false));
+    state.publish(status());
+    assert.equal(state.shown.length, 2);
+    const page = fs.readFileSync(path.join(__dirname, '../templates/partials/live_picture.html'), 'utf8');
+    assert.match(page, /addEventListener\('wmb:overlay-shown', syncOverlayToCanvas\)/);
+});
